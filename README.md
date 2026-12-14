@@ -15,9 +15,7 @@ Open <http://127.0.0.1:8604>.
 
 ## Screenshots
 
-![Tau chat on desktop](docs/screenshots/desktop-chat.png)
-
-<img src="docs/screenshots/mobile-chat.png" alt="Tau chat on mobile" width="240"> <img src="docs/screenshots/mobile-projects.png" alt="Tau projects on mobile" width="240">
+<img src="docs/screenshots/iphone-chat.png" alt="Tau chat on iPhone" width="240"> <img src="docs/screenshots/iphone-projects.png" alt="Tau projects on iPhone" width="240">
 
 ---
 
