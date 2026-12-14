@@ -135,6 +135,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function saveLocation(): void {
+  writeCache("tau.location", { tab: state.tab, sessionId: state.openSessionId });
+}
+
 
 function pickCommand(name: string): void {
   state.draft = `/${name} `;
@@ -352,6 +356,7 @@ async function refreshChatState(): Promise<void> {
 
 async function openChat(id: string): Promise<void> {
   state.openSessionId = id;
+  saveLocation();
   state.messages = readCache<Message[]>(`tau.cache.messages.${id}`) ?? [];
   state.streaming = false;
   state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
@@ -764,6 +769,7 @@ root.addEventListener("click", (event) => {
     state.settingsOpen = false;
     state.openSessionId = null;
     state.files.open = false;
+    saveLocation();
     render();
   } else if (action === "open-session") {
     void openChat(id);
@@ -796,7 +802,10 @@ root.addEventListener("click", (event) => {
   } else if (action === "delete-session") {
     if (!confirm("Delete this session?")) return;
     void api(`/api/sessions/${encodeURIComponent(id)}`, { method: "DELETE" }).then(async () => {
-      if (state.openSessionId === id) state.openSessionId = null;
+      if (state.openSessionId === id) {
+        state.openSessionId = null;
+        saveLocation();
+      }
       dropCachedMessages(id);
       await refreshSessions();
       render();
@@ -817,6 +826,7 @@ root.addEventListener("click", (event) => {
   } else if (action === "back") {
     state.openSessionId = null;
     state.files.open = false;
+    saveLocation();
     render();
     void refreshSessions();
   } else if (action === "send") {
@@ -1200,11 +1210,19 @@ root.addEventListener("keydown", (event) => {
 
 async function boot(): Promise<void> {
   applyTheme();
+  const location = readCache<{ tab?: string; sessionId?: string | null }>("tau.location");
+  state.tab = location?.tab === "projects" ? "projects" : "casual";
   state.projects = readCache<Project[]>("tau.cache.projects") ?? [];
   state.sessions = readCache<SessionInfo[]>("tau.cache.sessions") ?? [];
   render();
   await Promise.all([refreshProjects(), refreshSessions()]);
-  render();
+  const savedId = location?.sessionId ?? null;
+  if (savedId !== null && openSession(savedId) !== undefined) {
+    await openChat(savedId);
+  } else {
+    if (savedId !== null) saveLocation();
+    render();
+  }
   connectSocket();
 }
 
