@@ -111,7 +111,7 @@ export const state = {
   streaming: false,
   sessionCost: 0,
   contextUsage: null as { tokens: number | null; percent: number | null; contextWindow: number } | null,
-  live: { text: "", thinking: "", status: "" },
+  live: { text: "", thinking: "", status: "", tool: "" },
   notice: "",
   draft: "",
   collapsed: readCache<Record<string, boolean>>("tau.collapsed") ?? {},

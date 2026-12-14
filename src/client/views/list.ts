@@ -59,14 +59,16 @@ export function projectsTabHtml(): string {
         : `<div class="group-body">
             <ul class="session-list">${sessions.map(sessionRow).join("")}</ul>
             ${sessions.length === 0 ? `<p class="empty">No sessions yet.</p>` : ""}
-            <button class="textbtn" data-action="new-session" data-id="${project.id}" style="padding:10px 0 8px">${icon("plus", "xs")}New session</button>
           </div>`;
       return `<section class="group">
-        <button class="group-head" data-action="toggle-project" data-id="${project.id}">
-          <span class="chevron">${icon(collapsed ? "chevronRight" : "chevronDown", "xs")}</span>
-          <span class="group-name">${esc(project.name)}</span>
-          <span class="count">${searching ? `${sessions.length}/${allCount}` : allCount}</span>
-        </button>
+        <div class="group-head">
+          <button class="group-toggle" data-action="toggle-project" data-id="${project.id}">
+            <span class="chevron">${icon(collapsed ? "chevronRight" : "chevronDown", "xs")}</span>
+            <span class="group-name">${esc(project.name)}</span>
+            <span class="count">${searching ? `${sessions.length}/${allCount}` : allCount}</span>
+          </button>
+          <button class="iconbtn muted" data-action="new-session" data-id="${project.id}" aria-label="New session in ${esc(project.name)}">${icon("plus", "sm")}</button>
+        </div>
         ${body}
       </section>`;
     })

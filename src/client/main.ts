@@ -28,10 +28,10 @@ import {
   type Project,
   type SessionInfo,
 } from "./state.ts";
-import { chatHtml, filteredCommands, findAsk, slashQuery } from "./views/chat.ts";
-import { filesHtml } from "./views/files.ts";
+import { chatHtml, filteredCommands, findAsk, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
+import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
 import { casualTabHtml, projectsTabHtml } from "./views/list.ts";
-import { pickerHtml } from "./views/picker.ts";
+import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
 import { settingsHtml } from "./views/settings.ts";
 
 function schedulePathSuggestions(): void {
@@ -146,9 +146,10 @@ function pickCommand(name: string): void {
   state.slashOpen = false;
   state.slashIndex = 0;
   if (state.openSessionId !== null) localStorage.setItem(`tau.draft.${state.openSessionId}`, state.draft);
-  render();
+  updateChat();
   const composer = document.getElementById("composer") as HTMLTextAreaElement | null;
   if (composer !== null) {
+    if (composer.value !== state.draft) composer.value = state.draft;
     composer.focus();
     composer.setSelectionRange(composer.value.length, composer.value.length);
   }
@@ -165,7 +166,7 @@ async function submitAsk(ask: AskRequest, draft: Record<string, string[]>): Prom
     lines.push(`- ${question.question}: ${labels.length === 0 ? "(unanswered)" : labels.join(", ")}`);
   }
   delete state.askDraft[ask.askId];
-  render();
+  updateChat();
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
       method: "POST",
@@ -178,10 +179,145 @@ async function submitAsk(ask: AskRequest, draft: Record<string, string[]>): Prom
   }
 }
 
+function sizeComposer(): void {
+  const composer = document.getElementById("composer") as HTMLTextAreaElement | null;
+  if (composer !== null) {
+    composer.style.height = "auto";
+    composer.style.height = `${Math.min(composer.scrollHeight, 140)}px`;
+  }
+}
+
+function positionPreview(): void {
+  const previewPanel = document.querySelector(".preview-float") as HTMLElement | null;
+  const previewChat = previewPanel?.closest(".chat") as HTMLElement | null;
+  if (previewPanel !== null && previewChat !== null && state.preview.x !== null && state.preview.y !== null) {
+    const x = Math.min(Math.max(0, state.preview.x), Math.max(0, previewChat.clientWidth - previewPanel.offsetWidth));
+    const y = Math.min(Math.max(0, state.preview.y), Math.max(0, previewChat.clientHeight - previewPanel.offsetHeight));
+    if (x !== state.preview.x || y !== state.preview.y) {
+      state.preview.x = x;
+      state.preview.y = y;
+      previewPanel.style.left = `${x}px`;
+      previewPanel.style.top = `${y}px`;
+      previewPanel.style.right = "auto";
+    }
+  }
+}
+
+let lastTranscriptHtml = "";
+let lastComposerChromeHtml = "";
+
+function composerChromeHtml(area: HTMLElement): string {
+  return [...area.children]
+    .filter((child) => !child.classList.contains("composer"))
+    .map((child) => child.outerHTML)
+    .join("");
+}
+
+function patchPreview(): void {
+  const chat = root.querySelector<HTMLElement>(".chat");
+  if (chat === null || chat.classList.contains("settings")) return;
+  const current = chat.querySelector<HTMLElement>(".preview-float");
+  const template = document.createElement("template");
+  template.innerHTML = previewHtml();
+  const next = template.content.querySelector<HTMLElement>(".preview-float");
+  if (next === null) {
+    current?.remove();
+  } else if (current === null) {
+    const area = chat.querySelector(".composer-area");
+    const node = document.importNode(next, true);
+    if (area !== null) chat.insertBefore(node, area);
+    else chat.append(node);
+  } else {
+    current.replaceWith(document.importNode(next, true));
+  }
+  positionPreview();
+  updateJumpButton();
+}
+
+/** Repaint the open chat in place so the composer textarea keeps focus while streaming updates arrive. */
+function patchChat(): boolean {
+  if (state.settingsOpen || state.openSessionId === null) return false;
+  const live = root.querySelector<HTMLElement>(".chat");
+  const liveTranscript = live?.querySelector<HTMLElement>("#transcript");
+  if (live === null || liveTranscript == null || live.classList.contains("settings")) return false;
+  if (liveTranscript.dataset["session"] !== state.openSessionId) return false;
+
+  const template = document.createElement("template");
+  template.innerHTML = chatHtml();
+  const next = template.content.querySelector<HTMLElement>(".chat");
+  const nextTranscript = next?.querySelector<HTMLElement>("#transcript");
+  if (next === null || nextTranscript == null || nextTranscript.dataset["session"] !== state.openSessionId) return false;
+
+  const banner = root.querySelector<HTMLElement>(".conn-banner");
+  if (!state.connected && banner === null) root.insertAdjacentHTML("afterbegin", `<div class="conn-banner">Reconnecting…</div>`);
+  else if (state.connected && banner !== null) banner.remove();
+
+  const active = document.activeElement as HTMLElement | null;
+  const liveHead = live.querySelector<HTMLElement>(".chat-head");
+  const nextHead = next.querySelector<HTMLElement>(".chat-head");
+  if (liveHead !== null && nextHead !== null && !liveHead.contains(active) && liveHead.outerHTML !== nextHead.outerHTML) {
+    liveHead.replaceWith(document.importNode(nextHead, true));
+  }
+
+  const nextTranscriptHtml = nextTranscript.innerHTML;
+  if (nextTranscriptHtml !== lastTranscriptHtml) {
+    const scrollTop = liveTranscript.scrollTop;
+    const nearBottom = liveTranscript.scrollHeight - liveTranscript.scrollTop - liveTranscript.clientHeight < 140;
+    liveTranscript.innerHTML = nextTranscriptHtml;
+    liveTranscript.scrollTop = nearBottom ? liveTranscript.scrollHeight : scrollTop;
+    lastTranscriptHtml = nextTranscriptHtml;
+  }
+
+  const liveArea = live.querySelector<HTMLElement>(".composer-area");
+  const nextArea = next.querySelector<HTMLElement>(".composer-area");
+  const liveComposer = liveArea?.querySelector<HTMLElement>(".composer") ?? null;
+  if (liveArea !== null && nextArea !== null && liveComposer !== null) {
+    const liveTextarea = liveComposer.querySelector<HTMLTextAreaElement>("#composer");
+    // Never overwrite while it owns the caret: iOS composition and in-flight keystrokes can differ from state.draft.
+    if (liveTextarea !== null && active !== liveTextarea && liveTextarea.value !== state.draft) {
+      liveTextarea.value = state.draft;
+    }
+    const liveStop = liveComposer.querySelector<HTMLElement>("[data-action='stop']");
+    const nextStop = nextArea.querySelector<HTMLElement>(".composer [data-action='stop']");
+    if (nextStop !== null && liveStop === null) {
+      liveComposer.querySelector<HTMLElement>("[data-action='send']")?.before(document.importNode(nextStop, true));
+    } else if (nextStop === null && liveStop !== null) {
+      liveStop.remove();
+    }
+    const nextChrome = composerChromeHtml(nextArea);
+    if (nextChrome !== lastComposerChromeHtml) {
+      const nextChildren = [...nextArea.childNodes];
+      const composerIndex = nextChildren.findIndex((node) => node instanceof Element && node.classList.contains("composer"));
+      const before: Node[] = [];
+      for (let i = 0; i < composerIndex; i++) before.push(document.importNode(nextChildren[i]!, true));
+      const after: Node[] = [];
+      for (let i = composerIndex + 1; i < nextChildren.length; i++) after.push(document.importNode(nextChildren[i]!, true));
+      for (const child of [...liveArea.childNodes]) {
+        if (child !== liveComposer) child.remove();
+      }
+      for (const node of before) liveArea.insertBefore(node, liveComposer);
+      for (const node of after) liveArea.append(node);
+      lastComposerChromeHtml = nextChrome;
+    }
+  }
+
+  updateLiveDom();
+  updateJumpButton();
+  positionPreview();
+  sizeComposer();
+  return true;
+}
+
+/** Repaint the current screen; stays in-place on the chat screen to preserve typing. */
+function updateChat(): void {
+  if (!patchChat()) render();
+}
+
 function render(): void {
   const activeBefore = document.activeElement as HTMLElement | null;
   const activeId = activeBefore?.id ?? "";
   const selectionStart = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionStart : null;
+  const selectionEnd = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionEnd : null;
   const transcriptBefore = document.getElementById("transcript");
   const sameChat = transcriptBefore !== null && transcriptBefore.dataset["session"] === (state.openSessionId ?? "");
   const scrollTopBefore = transcriptBefore?.scrollTop ?? 0;
@@ -215,7 +351,7 @@ function render(): void {
     if (next !== null) {
       next.focus();
       if (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement) {
-        if (selectionStart !== null) next.setSelectionRange(selectionStart, selectionStart);
+        if (selectionStart !== null) next.setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
       }
     }
   }
@@ -224,26 +360,59 @@ function render(): void {
     if (nearBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
     else if (sameChat) transcriptAfter.scrollTop = scrollTopBefore;
   }
+  if (chatOpen && !state.settingsOpen) {
+    const transcript = document.getElementById("transcript");
+    const area = document.querySelector<HTMLElement>(".composer-area");
+    lastTranscriptHtml = transcript?.innerHTML ?? "";
+    lastComposerChromeHtml = area === null ? "" : composerChromeHtml(area);
+  }
   updateLiveDom();
   updateJumpButton();
-  const previewPanel = document.querySelector(".preview-float") as HTMLElement | null;
-  const previewChat = previewPanel?.closest(".chat") as HTMLElement | null;
-  if (previewPanel !== null && previewChat !== null && state.preview.x !== null && state.preview.y !== null) {
-    const x = Math.min(Math.max(0, state.preview.x), Math.max(0, previewChat.clientWidth - previewPanel.offsetWidth));
-    const y = Math.min(Math.max(0, state.preview.y), Math.max(0, previewChat.clientHeight - previewPanel.offsetHeight));
-    if (x !== state.preview.x || y !== state.preview.y) {
-      state.preview.x = x;
-      state.preview.y = y;
-      previewPanel.style.left = `${x}px`;
-      previewPanel.style.top = `${y}px`;
-      previewPanel.style.right = "auto";
-    }
+  positionPreview();
+  sizeComposer();
+}
+
+let pickerCloseTimer: number | null = null;
+let filesCloseTimer: number | null = null;
+
+function closeFiles(): void {
+  if (!state.files.open || filesCloseTimer !== null || isFilesClosing()) return;
+  const sheet = document.querySelector<HTMLElement>(".sheet");
+  if (sheet === null || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    state.files.open = false;
+    state.files.file = null;
+    render();
+    return;
   }
-  const composer = document.getElementById("composer") as HTMLTextAreaElement | null;
-  if (composer !== null) {
-    composer.style.height = "auto";
-    composer.style.height = `${Math.min(composer.scrollHeight, 140)}px`;
+  markFilesClosing();
+  sheet.classList.add("closing");
+  document.querySelector(".sheet-backdrop")?.classList.add("closing");
+  filesCloseTimer = window.setTimeout(() => {
+    filesCloseTimer = null;
+    state.files.open = false;
+    state.files.file = null;
+    render();
+  }, 200);
+}
+
+function closePicker(): void {
+  if (!state.picker.open || pickerCloseTimer !== null || isPickerClosing()) return;
+  const sheet = document.querySelector<HTMLElement>(".sheet");
+  if (sheet === null || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    state.picker.open = false;
+    state.picker.search = "";
+    render();
+    return;
   }
+  markPickerClosing();
+  sheet.classList.add("closing");
+  document.querySelector(".sheet-backdrop")?.classList.add("closing");
+  pickerCloseTimer = window.setTimeout(() => {
+    pickerCloseTimer = null;
+    state.picker.open = false;
+    state.picker.search = "";
+    render();
+  }, 200);
 }
 
 async function refreshProjects(): Promise<void> {
@@ -261,9 +430,23 @@ async function refreshSessions(): Promise<void> {
     const result = await api<{ sessions: SessionInfo[] }>("/api/sessions");
     state.sessions = result.sessions;
     writeCache("tau.cache.sessions", state.sessions);
-    render();
+    updateChat();
   } catch {
     // Gateway or daemon briefly unavailable; cached lists and the next event cover it.
+  }
+}
+
+// iOS standalone PWAs resume a frozen page instead of reloading, so compare the
+// built shell's timestamp and reload when the server has newer assets.
+let shellVersion: string | null = null;
+
+async function checkForUpdate(): Promise<void> {
+  try {
+    const { version } = await api<{ version: string }>("/api/version");
+    if (shellVersion === null) shellVersion = version;
+    else if (shellVersion !== version) location.reload();
+  } catch {
+    // Offline or server restarting; try again on next resume/pull.
   }
 }
 
@@ -273,7 +456,7 @@ async function refreshCommands(id: string): Promise<void> {
     if (state.openSessionId !== id) return;
     state.commands = result.commands;
     state.commandsFor = id;
-    if (state.slashOpen) render();
+    if (state.slashOpen) updateChat();
   } catch {
     // Command list is optional; typing still sends raw text.
   }
@@ -301,10 +484,11 @@ async function refreshMessages(): Promise<void> {
       state.messages = result.messages.slice(0, -1);
     }
     state.live.status = result.isStreaming ? "Working" : "";
-    render();
+    if (!result.isStreaming) state.live.tool = "";
+    updateChat();
   } catch (error) {
     state.notice = errorMessage(error);
-    render();
+    updateChat();
   }
 }
 
@@ -315,34 +499,48 @@ function updateJumpButton(): void {
   button.hidden = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 240;
 }
 
+let liveFrame: number | null = null;
+
+function scheduleLiveDom(): void {
+  if (liveFrame !== null) return;
+  liveFrame = window.requestAnimationFrame(() => {
+    liveFrame = null;
+    updateLiveDom();
+  });
+}
+
 /** Update the streaming bubble in place; called per delta so the transcript DOM is not rebuilt. */
 function updateLiveDom(): void {
   const bubble = document.getElementById("live-msg");
   if (bubble === null) return;
-  const show = state.streaming && (state.live.status !== "" || state.live.thinking !== "" || state.live.text !== "");
+  const retrying = state.live.status.startsWith("Retrying");
+  const show = state.streaming && (retrying || state.live.thinking !== "" || state.live.tool !== "" || state.live.text !== "");
   bubble.hidden = !show;
   if (!show) return;
   const transcript = document.getElementById("transcript");
   const stick = transcript !== null && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 160;
   const status = document.getElementById("live-status");
   if (status !== null) {
-    status.textContent = state.live.status;
-    status.hidden = state.live.status === "";
+    const statusText = retrying ? state.live.status : "";
+    if (status.textContent !== statusText) status.textContent = statusText;
+    status.hidden = statusText === "";
   }
-  const thinking = document.getElementById("live-thinking");
-  const thinkingText = document.getElementById("live-thinking-text");
-  if (thinking !== null && thinkingText !== null) {
-    const hasThinking = state.live.thinking !== "";
-    thinking.hidden = !hasThinking;
-    if (hasThinking) {
-      (thinking as HTMLDetailsElement).open = true;
-      thinkingText.textContent = state.live.thinking;
+  const activity = document.getElementById("live-activity");
+  if (activity !== null) {
+    const key = `${state.live.thinking === "" ? "" : "t"}|${state.live.tool}`;
+    if (activity.dataset["key"] !== key) {
+      activity.dataset["key"] = key;
+      activity.innerHTML = [
+        state.live.thinking === "" ? "" : `<span class="sq think" title="Thinking" aria-label="Thinking">${icon("bulb", "xs")}</span>`,
+        state.live.tool === "" ? "" : `<span class="sq" title="${esc(state.live.tool)}" aria-label="${esc(state.live.tool)}">${icon(toolIcon(state.live.tool), "xs")}</span>`,
+      ].join("");
+      activity.hidden = activity.innerHTML === "";
     }
   }
   const text = document.getElementById("live-text");
   if (text !== null) {
     text.hidden = state.live.text === "";
-    if (state.live.text !== "") text.textContent = state.live.text;
+    if (state.live.text !== "" && text.textContent !== state.live.text) text.textContent = state.live.text;
   }
   if (stick && transcript !== null) transcript.scrollTop = transcript.scrollHeight;
 }
@@ -354,52 +552,73 @@ async function refreshChatState(): Promise<void> {
     const result = await api<ChatState>(`/api/sessions/${encodeURIComponent(id)}/state`);
     if (state.openSessionId !== id) return;
     state.chatState = result;
-    render();
+    updateChat();
   } catch {
     // State stays at its previous value; the picker can retry.
   }
 }
 
-async function openChat(id: string): Promise<void> {
-  state.openSessionId = id;
-  saveLocation();
-  state.messages = readCache<Message[]>(`tau.cache.messages.${id}`) ?? [];
-  state.streaming = false;
-  state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
-  state.contextUsage = null;
-  state.live = { text: "", thinking: "", status: "" };
-  state.notice = "";
-  state.renaming = null;
-  state.queue = { steering: [], followUp: [] };
-  state.attachments = [];
-  state.sendMode = "followUp";
-  state.slashOpen = false;
-  state.slashIndex = 0;
-  state.lightbox = null;
-  state.askDraft = {};
-  state.commands = state.commandsFor === id ? state.commands : [];
-  state.draft = localStorage.getItem(`tau.draft.${id}`) ?? "";
-  state.chatState = { model: null, thinkingLevel: "", thinkingLevels: [] };
-  state.picker = { open: false, search: "", models: state.picker.models, loaded: state.picker.loaded, error: "" };
-  state.files = { open: false, path: "", entries: [], file: null, error: "" };
-  const savedPreview = readCache<Partial<SavedPreview>>(`tau.preview.${id}`);
-  const savedProject = state.projects.find((project) => project.id === openSession(id)?.projectId);
-  const restoredPath = savedPreview !== null && typeof savedPreview.path === "string"
-    ? normalizeSvgPath(savedPreview.path, savedProject?.path)
-    : null;
-  if (savedPreview !== null && restoredPath !== null) {
-    state.preview = {
-      path: restoredPath,
-      content: "",
-      minimized: savedPreview.minimized === true,
-      error: "",
-      x: typeof savedPreview.x === "number" ? savedPreview.x : null,
-      y: typeof savedPreview.y === "number" ? savedPreview.y : null,
-    };
-  } else {
-    state.preview = { path: null, content: "", minimized: false, error: "", x: null, y: null };
+let vtId = 0;
+
+function withViewTransition(kind: "push" | "pop" | "fade" | "theme", update: () => void): Promise<void> {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof document.startViewTransition !== "function") {
+    update();
+    return Promise.resolve();
   }
-  render();
+  const id = ++vtId;
+  document.documentElement.dataset["vt"] = kind;
+  const transition = document.startViewTransition(update);
+  const clear = (): void => {
+    if (vtId === id) delete document.documentElement.dataset["vt"];
+  };
+  transition.finished.then(clear, clear);
+  return transition.updateCallbackDone.then(() => undefined);
+}
+
+async function openChat(id: string, animate = true): Promise<void> {
+  const update = (): void => {
+    state.openSessionId = id;
+    saveLocation();
+    state.messages = readCache<Message[]>(`tau.cache.messages.${id}`) ?? [];
+    state.streaming = false;
+    state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
+    state.contextUsage = null;
+    state.live = { text: "", thinking: "", status: "", tool: "" };
+    state.notice = "";
+    state.renaming = null;
+    state.queue = { steering: [], followUp: [] };
+    state.attachments = [];
+    state.sendMode = "followUp";
+    state.slashOpen = false;
+    state.slashIndex = 0;
+    state.lightbox = null;
+    state.askDraft = {};
+    state.commands = state.commandsFor === id ? state.commands : [];
+    state.draft = localStorage.getItem(`tau.draft.${id}`) ?? "";
+    state.chatState = { model: null, thinkingLevel: "", thinkingLevels: [] };
+    state.picker = { open: false, search: "", models: state.picker.models, loaded: state.picker.loaded, error: "" };
+    state.files = { open: false, path: "", entries: [], file: null, error: "" };
+    const savedPreview = readCache<Partial<SavedPreview>>(`tau.preview.${id}`);
+    const savedProject = state.projects.find((project) => project.id === openSession(id)?.projectId);
+    const restoredPath = savedPreview !== null && typeof savedPreview.path === "string"
+      ? normalizeSvgPath(savedPreview.path, savedProject?.path)
+      : null;
+    if (savedPreview !== null && restoredPath !== null) {
+      state.preview = {
+        path: restoredPath,
+        content: "",
+        minimized: savedPreview.minimized === true,
+        error: "",
+        x: typeof savedPreview.x === "number" ? savedPreview.x : null,
+        y: typeof savedPreview.y === "number" ? savedPreview.y : null,
+      };
+    } else {
+      state.preview = { path: null, content: "", minimized: false, error: "", x: null, y: null };
+    }
+    render();
+  };
+  if (animate) await withViewTransition("push", update);
+  else update();
   await Promise.all([refreshMessages(), refreshChatState(), refreshCommands(id)]);
   if (state.openSessionId === id && state.preview.path !== null) void refreshPreview();
 }
@@ -455,7 +674,7 @@ async function addImageFiles(files: File[]): Promise<void> {
     }
   }
   state.attachments = next;
-  render();
+  updateChat();
 }
 
 async function sendPrompt(): Promise<void> {
@@ -477,7 +696,9 @@ async function sendPrompt(): Promise<void> {
     state.messages = [...state.messages, { role: "user", blocks }];
     state.streaming = true;
   }
-  render();
+  const composer = document.getElementById("composer") as HTMLTextAreaElement | null;
+  if (composer !== null && composer.value !== "") composer.value = "";
+  updateChat();
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
       method: "POST",
@@ -487,7 +708,7 @@ async function sendPrompt(): Promise<void> {
   } catch (error) {
     state.notice = errorMessage(error);
     state.streaming = false;
-    render();
+    updateChat();
   }
 }
 
@@ -552,7 +773,10 @@ async function refreshOpenSvg(): Promise<void> {
     if (current === null || current.path !== file.path || current.dirty) return;
     if (result.content === current.content && result.truncated === current.truncated && result.binary === current.binary) return;
     state.files.file = { ...current, ...result };
-    render();
+    const preview = root.querySelector<HTMLImageElement>(".svg-preview img");
+    if (preview !== null) preview.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(result.content)}`;
+    const editor = root.querySelector<HTMLTextAreaElement>("#file-editor");
+    if (editor !== null && document.activeElement !== editor) editor.value = result.content;
   } catch {
     // File may be mid-write; keep the last good preview.
   }
@@ -579,7 +803,7 @@ async function refreshPreview(): Promise<void> {
     if (state.preview.content === nextContent && state.preview.error === nextError) return;
     state.preview.content = nextContent;
     state.preview.error = nextError;
-    render();
+    patchPreview();
   } catch {
     // Keep the preview open with the last good content if a read fails mid-write.
   }
@@ -608,24 +832,25 @@ function handleSocketMessage(raw: string): void {
   switch (event["type"]) {
     case "agent_start":
       state.streaming = true;
-      state.live = { text: "", thinking: "", status: "Working" };
+      state.live = { text: "", thinking: "", status: "Working", tool: "" };
       state.notice = "";
-      render();
+      updateChat();
       break;
     case "message_update": {
       const update = event["assistantMessageEvent"] as Record<string, unknown> | undefined;
       if (update?.["type"] === "text_delta" && typeof update["delta"] === "string") {
         state.live.text += update["delta"];
-        updateLiveDom();
+        scheduleLiveDom();
       } else if (update?.["type"] === "thinking_delta" && typeof update["delta"] === "string") {
         state.live.thinking += update["delta"];
-        updateLiveDom();
+        scheduleLiveDom();
       }
       break;
     }
     case "tool_execution_start": {
-      state.live.status = `Running ${String(event["toolName"] ?? "tool")}`;
-      updateLiveDom();
+      state.live.tool = String(event["toolName"] ?? "tool");
+      state.live.status = `Running ${state.live.tool}`;
+      scheduleLiveDom();
       const projectPath = openProjectPath();
       const svgPath = projectPath === undefined ? null : svgPathFromToolArgs(event["args"], projectPath);
       if (svgPath !== null) {
@@ -633,14 +858,16 @@ function handleSocketMessage(raw: string): void {
           state.preview = { path: svgPath, content: "", minimized: false, error: "", x: state.preview.x, y: state.preview.y };
         }
         savePreview();
-        render();
+        updateChat();
+        patchPreview();
         void refreshPreview();
       }
       break;
     }
     case "tool_execution_end":
+      state.live.tool = "";
       state.live.status = "Thinking";
-      updateLiveDom();
+      scheduleLiveDom();
       void refreshMessages();
       void refreshOpenSvg();
       void refreshPreview();
@@ -650,6 +877,7 @@ function handleSocketMessage(raw: string): void {
       if (finished?.["role"] === "assistant") {
         state.live.text = "";
         state.live.thinking = "";
+        state.live.tool = "";
       }
       void refreshMessages();
       break;
@@ -659,32 +887,32 @@ function handleSocketMessage(raw: string): void {
         steering: Array.isArray(event["steering"]) ? event["steering"].map(String) : [],
         followUp: Array.isArray(event["followUp"]) ? event["followUp"].map(String) : [],
       };
-      render();
+      updateChat();
       break;
     case "agent_settled":
       state.streaming = false;
-      state.live = { text: "", thinking: "", status: "" };
+      state.live = { text: "", thinking: "", status: "", tool: "" };
       state.queue = { steering: [], followUp: [] };
       if (state.openSessionId !== null) void refreshCommands(state.openSessionId);
       void refreshMessages();
       void refreshOpenSvg();
       void refreshPreview();
-      render();
+      updateChat();
       break;
     case "auto_retry_start":
       state.live.status = `Retrying (${String(event["attempt"])}/${String(event["maxAttempts"])})`;
-      updateLiveDom();
+      scheduleLiveDom();
       break;
     case "thinking_level_changed":
       state.chatState = { ...state.chatState, thinkingLevel: String(event["level"]) };
-      render();
+      updateChat();
       break;
     case "tau_notice":
       state.notice = String(event["message"] ?? "Unknown error");
       state.streaming = false;
-      state.live = { text: "", thinking: "", status: "" };
+      state.live = { text: "", thinking: "", status: "", tool: "" };
       void refreshMessages();
-      render();
+      updateChat();
       break;
   }
 }
@@ -716,7 +944,7 @@ function connectSocket(): void {
     state.connected = true;
     void refreshSessions();
     if (state.openSessionId !== null) void refreshMessages();
-    if (wasDisconnected) render();
+    if (wasDisconnected) updateChat();
   };
   current.onmessage = (event) => handleSocketMessage(String(event.data));
   current.onerror = () => current.close();
@@ -725,7 +953,7 @@ function connectSocket(): void {
     socket = null;
     if (state.connected) {
       state.connected = false;
-      render();
+      updateChat();
     }
     scheduleReconnect();
   };
@@ -771,12 +999,18 @@ root.addEventListener("click", (event) => {
   const action = target.dataset["action"];
   const id = target.dataset["id"] ?? "";
   if (action === "tab") {
-    state.tab = target.dataset["tab"] === "projects" ? "projects" : "casual";
-    state.settingsOpen = false;
-    state.openSessionId = null;
-    state.files.open = false;
-    saveLocation();
-    render();
+    const next = target.dataset["tab"] === "projects" ? "projects" : "casual";
+    const leaving = state.openSessionId !== null || state.settingsOpen;
+    const update = (): void => {
+      state.tab = next;
+      state.settingsOpen = false;
+      state.openSessionId = null;
+      state.files.open = false;
+      saveLocation();
+      render();
+    };
+    if (leaving || next !== state.tab) withViewTransition(leaving ? "pop" : "fade", update);
+    else update();
   } else if (action === "open-session") {
     void openChat(id);
   } else if (action === "new-casual") {
@@ -830,10 +1064,12 @@ root.addEventListener("click", (event) => {
     void loadPathSuggestions();
     document.getElementById("project-path")?.focus();
   } else if (action === "back") {
-    state.openSessionId = null;
-    state.files.open = false;
-    saveLocation();
-    render();
+    withViewTransition("pop", () => {
+      state.openSessionId = null;
+      state.files.open = false;
+      saveLocation();
+      render();
+    });
     void refreshSessions();
   } else if (action === "send") {
     void sendPrompt();
@@ -846,22 +1082,30 @@ root.addEventListener("click", (event) => {
       });
     }
   } else if (action === "open-files") {
+    if (filesCloseTimer !== null) {
+      clearTimeout(filesCloseTimer);
+      filesCloseTimer = null;
+    }
     state.files.open = true;
     state.files.error = "";
+    markFilesOpened();
     void loadDir("");
   } else if (action === "reveal-preview-file") {
     const path = state.preview.path;
     if (path !== null) {
+      if (filesCloseTimer !== null) {
+        clearTimeout(filesCloseTimer);
+        filesCloseTimer = null;
+      }
       state.files.open = true;
       state.files.error = "";
       state.files.file = null;
+      markFilesOpened();
       const slash = path.lastIndexOf("/");
       void loadDir(slash === -1 ? "" : path.slice(0, slash));
     }
   } else if (action === "close-files") {
-    state.files.open = false;
-    state.files.file = null;
-    render();
+    closeFiles();
   } else if (action === "open-dir") {
     void loadDir(target.dataset["path"] ?? "");
   } else if (action === "open-file") {
@@ -872,16 +1116,21 @@ root.addEventListener("click", (event) => {
   } else if (action === "toggle-preview") {
     state.preview.minimized = !state.preview.minimized;
     savePreview();
-    render();
+    patchPreview();
   } else if (action === "close-preview") {
     state.preview = { path: null, content: "", minimized: false, error: "", x: null, y: null };
     savePreview();
-    render();
+    patchPreview();
   } else if (action === "save-file") {
     void saveFile();
   } else if (action === "open-picker") {
+    if (pickerCloseTimer !== null) {
+      clearTimeout(pickerCloseTimer);
+      pickerCloseTimer = null;
+    }
     state.picker.open = true;
     state.picker.error = "";
+    markPickerOpened();
     render();
     if (!state.picker.loaded) {
       void api<{ models: ModelInfo[] }>("/api/models")
@@ -896,9 +1145,7 @@ root.addEventListener("click", (event) => {
         });
     }
   } else if (action === "close-picker") {
-    state.picker.open = false;
-    state.picker.search = "";
-    render();
+    closePicker();
   } else if (action === "set-model") {
     const sessionId = state.openSessionId;
     if (sessionId !== null) {
@@ -934,11 +1181,17 @@ root.addEventListener("click", (event) => {
         });
     }
   } else if (action === "copy-message") {
-    const index = Number(target.dataset["index"] ?? "-1");
-    const message = state.messages[index];
-    if (message !== undefined) {
+    const raw = target.dataset["indices"] ?? target.dataset["index"] ?? "-1";
+    const text = raw
+      .split(",")
+      .map((value) => state.messages[Number(value)])
+      .filter((message): message is Message => message !== undefined)
+      .map((message) => blocksText(message.blocks))
+      .filter((value) => value !== "")
+      .join("\n\n");
+    if (text !== "") {
       const original = target.textContent ?? "Copy";
-      void navigator.clipboard.writeText(blocksText(message.blocks)).then(() => {
+      void navigator.clipboard.writeText(text).then(() => {
         target.textContent = "Copied";
         setTimeout(() => {
           target.textContent = original;
@@ -962,27 +1215,56 @@ root.addEventListener("click", (event) => {
   } else if (action === "remove-attachment") {
     const index = Number(target.dataset["index"] ?? "-1");
     state.attachments = state.attachments.filter((_, itemIndex) => itemIndex !== index);
-    render();
+    updateChat();
   } else if (action === "send-mode") {
     state.sendMode = target.dataset["mode"] === "steer" ? "steer" : "followUp";
-    render();
+    updateChat();
+  } else if (action === "remove-queued") {
+    const sessionId = state.openSessionId;
+    const kind = target.dataset["kind"] === "steer" ? "steer" : "followUp";
+    const index = Number(target.dataset["index"] ?? "-1");
+    if (sessionId !== null && index >= 0) {
+      void api<{ steering?: string[]; followUp?: string[] }>(`/api/sessions/${encodeURIComponent(sessionId)}/queue/remove`, {
+        method: "POST",
+        body: JSON.stringify({ kind, index }),
+      })
+        .then((result) => {
+          if (state.openSessionId !== sessionId) return;
+          if (Array.isArray(result.steering) && Array.isArray(result.followUp)) {
+            state.queue = { steering: result.steering.map(String), followUp: result.followUp.map(String) };
+            updateChat();
+          }
+        })
+        .catch((error: unknown) => {
+          state.notice = errorMessage(error);
+          updateChat();
+        });
+    }
   } else if (action === "set-theme") {
     const choice = target.dataset["themeChoice"];
     if (choice === "light" || choice === "dark" || choice === "system") {
       localStorage.setItem("tau.theme", choice);
-      applyTheme();
-      render();
+      withViewTransition("theme", () => {
+        applyTheme();
+        render();
+      });
     }
   } else if (action === "set-theme-color") {
     const value = target.dataset["value"];
     if (THEME_COLORS.some((color) => color.id === value)) {
       localStorage.setItem("tau.themeColor", value!);
-      applyTheme();
-      render();
+      withViewTransition("theme", () => {
+        applyTheme();
+        render();
+      });
     }
   } else if (action === "open-settings") {
-    state.settingsOpen = true;
-    render();
+    const update = (): void => {
+      state.settingsOpen = true;
+      render();
+    };
+    if (state.settingsOpen) update();
+    else withViewTransition("push", update);
     if (!state.picker.loaded) {
       void api<{ models: ModelInfo[] }>("/api/models")
         .then((result) => {
@@ -1114,7 +1396,7 @@ root.addEventListener("input", (event) => {
     composer.style.height = `${Math.min(composer.scrollHeight, 140)}px`;
     state.slashOpen = slashQuery(state.draft) !== null;
     state.slashIndex = 0;
-    if (state.slashOpen || wasOpen) render();
+    if (state.slashOpen || wasOpen) updateChat();
   } else if (target.id === "project-path") {
     state.projectPath = (target as HTMLInputElement).value;
     schedulePathSuggestions();
@@ -1141,6 +1423,101 @@ root.addEventListener("input", (event) => {
 });
 
 root.addEventListener("scroll", updateJumpButton, true);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") void checkForUpdate();
+});
+
+// Pull-to-refresh on list pages (not chat/settings, where there is no list to reload)
+const PULL_THRESHOLD = 60;
+let pullStart: { x: number; y: number } | null = null;
+let pullDistance = 0;
+let pullBusy = false;
+const pullHint = document.createElement("div");
+pullHint.className = "pull-hint";
+document.body.append(pullHint);
+
+function showPullHint(distance: number, label: string): void {
+  const shown = Math.min(distance, 44);
+  pullHint.textContent = label;
+  pullHint.style.transform = `translateY(calc(-100% + ${shown}px))`;
+}
+
+function listAtTop(): boolean {
+  const main = root.querySelector<HTMLElement>(".main");
+  return window.scrollY <= 0 && (main === null || main.scrollTop <= 0);
+}
+
+function canPullRefresh(): boolean {
+  return (
+    state.openSessionId === null &&
+    !state.settingsOpen &&
+    !state.files.open &&
+    !state.picker.open &&
+    state.lightbox === null &&
+    listAtTop()
+  );
+}
+
+document.addEventListener(
+  "touchstart",
+  (event) => {
+    if (pullBusy || event.touches.length !== 1 || !canPullRefresh()) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("input, textarea")) return;
+    pullStart = { x: event.touches[0].clientX, y: event.touches[0].clientY };
+    pullDistance = 0;
+  },
+  { passive: true },
+);
+
+document.addEventListener(
+  "touchmove",
+  (event) => {
+    if (pullStart === null) return;
+    if (event.touches.length !== 1 || !listAtTop() || !canPullRefresh()) {
+      pullStart = null;
+      showPullHint(0, "");
+      return;
+    }
+    const dx = event.touches[0].clientX - pullStart.x;
+    const dy = event.touches[0].clientY - pullStart.y;
+    if (dy <= 0 || Math.abs(dx) > dy) {
+      if (dy < 0) {
+        pullStart = null;
+        showPullHint(0, "");
+      }
+      return;
+    }
+    pullDistance = dy * 0.5;
+    event.preventDefault();
+    showPullHint(pullDistance, pullDistance >= PULL_THRESHOLD ? "Release to refresh" : "Pull to refresh");
+  },
+  { passive: false },
+);
+
+async function endPull(endEvent: TouchEvent): Promise<void> {
+  if (pullStart === null) return;
+  pullStart = null;
+  if (pullDistance >= PULL_THRESHOLD && endEvent.type === "touchend") {
+    pullBusy = true;
+    showPullHint(44, "Refreshing…");
+    try {
+      await Promise.all([refreshProjects(), refreshSessions(), checkForUpdate()]);
+      render();
+    } finally {
+      pullBusy = false;
+      pullDistance = 0;
+      showPullHint(0, "");
+    }
+    return;
+  }
+  pullDistance = 0;
+  showPullHint(0, "");
+}
+
+document.addEventListener("touchend", (event) => void endPull(event), { passive: true });
+document.addEventListener("touchcancel", (event) => void endPull(event), { passive: true });
 
 root.addEventListener("paste", (event) => {
   const target = event.target as HTMLElement;
@@ -1186,7 +1563,7 @@ root.addEventListener("keydown", (event) => {
           event.preventDefault();
           const delta = event.key === "ArrowDown" ? 1 : -1;
           state.slashIndex = (Math.min(state.slashIndex, items.length - 1) + delta + items.length) % items.length;
-          render();
+          updateChat();
           return;
         }
         if (event.key === "Enter" || event.key === "Tab") {
@@ -1198,7 +1575,7 @@ root.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
         state.slashOpen = false;
-        render();
+        updateChat();
         return;
       }
     }
@@ -1230,9 +1607,10 @@ async function boot(): Promise<void> {
   state.sessions = readCache<SessionInfo[]>("tau.cache.sessions") ?? [];
   render();
   await Promise.all([refreshProjects(), refreshSessions()]);
+  await checkForUpdate();
   const savedId = location?.sessionId ?? null;
   if (savedId !== null && openSession(savedId) !== undefined) {
-    await openChat(savedId);
+    await openChat(savedId, false);
   } else {
     if (savedId !== null) saveLocation();
     render();

@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -170,6 +170,14 @@ app.patch("/api/sessions/:id", async (request) => {
   });
 });
 
+app.post("/api/sessions/:id/queue/remove", async (request) => {
+  const { id } = request.params as { id: string };
+  return daemonJson(`/sessions/${encodeURIComponent(id)}/queue/remove`, {
+    method: "POST",
+    body: JSON.stringify(request.body ?? {}),
+  });
+});
+
 app.post("/api/sessions/:id/abort", async (request) => {
   const { id } = request.params as { id: string };
   return daemonJson(`/sessions/${encodeURIComponent(id)}/abort`, { method: "POST" });
@@ -250,6 +258,12 @@ const contentTypes: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
 };
+
+app.get("/api/version", async (_request, reply) => {
+  const files = ["index.html", "app.js", "styles.css"];
+  const times = await Promise.all(files.map(async (name) => (await stat(join(clientDir, name))).mtimeMs));
+  return reply.header("cache-control", "no-store").send({ version: String(Math.max(...times)) });
+});
 
 app.get("/", async (_request, reply) =>
   reply.header("cache-control", "no-store").type("text/html; charset=utf-8").send(await readFile(join(clientDir, "index.html"))),

@@ -534,6 +534,50 @@ app.post("/sessions/:id/prompt", async (request, reply) => {
   return { ok: true, isStreaming: session.isStreaming };
 });
 
+app.post("/sessions/:id/queue/remove", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const kind = body["kind"] === "steer" ? "steer" : body["kind"] === "followUp" ? "followUp" : null;
+  const index = typeof body["index"] === "number" ? body["index"] : -1;
+  if (kind === null || !Number.isInteger(index) || index < 0) return reply.code(400).send({ error: "Queue item is required." });
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const loaded = live.get(id);
+  if (loaded === undefined) return { ok: true, steering: [], followUp: [] };
+  // shortcut: pi only exposes clearQueue(); remove one entry from its private arrays until a public dequeue API exists.
+  const session = loaded.session as unknown as {
+    _steeringMessages: string[];
+    _followUpMessages: string[];
+    _queuedMessagesWithImages: Set<unknown>;
+    _emitQueueUpdate: () => void;
+    agent: {
+      steeringQueue: { messages: Array<{ content?: unknown }> };
+      followUpQueue: { messages: Array<{ content?: unknown }> };
+    };
+  };
+  const texts = kind === "steer" ? session._steeringMessages : session._followUpMessages;
+  const queue = kind === "steer" ? session.agent.steeringQueue.messages : session.agent.followUpQueue.messages;
+  if (!Array.isArray(texts) || index >= texts.length || !Array.isArray(queue)) {
+    return reply.code(404).send({ error: "Queued message not found." });
+  }
+  const target = texts[index];
+  texts.splice(index, 1);
+  const messageText = (message: { content?: unknown }): string => {
+    if (typeof message.content === "string") return message.content;
+    if (!Array.isArray(message.content)) return "";
+    const block = message.content.find((item) => typeof item === "object" && item !== null && (item as { type?: unknown }).type === "text");
+    return block !== undefined && typeof (block as { text?: unknown }).text === "string" ? (block as { text: string }).text : "";
+  };
+  let queueIndex = queue.length === texts.length + 1 ? index : queue.findIndex((message) => messageText(message) === target);
+  if (queueIndex < 0 || queueIndex >= queue.length) queueIndex = Math.min(index, queue.length - 1);
+  if (queueIndex >= 0) {
+    const [removed] = queue.splice(queueIndex, 1);
+    if (removed !== undefined) session._queuedMessagesWithImages.delete(removed);
+  }
+  session._emitQueueUpdate();
+  return { ok: true, steering: [...session._steeringMessages], followUp: [...session._followUpMessages] };
+});
+
 app.post("/sessions/:id/abort", async (request, reply) => {
   const { id } = request.params as { id: string };
   const record = findRecord(id);

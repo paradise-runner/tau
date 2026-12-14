@@ -7,8 +7,31 @@ export function shortLevel(level: string): string {
   return level;
 }
 
+let entering = false;
+let closing = false;
+
+export function markPickerOpened(): void {
+  entering = true;
+  closing = false;
+}
+
+export function markPickerClosing(): void {
+  closing = true;
+}
+
+export function isPickerClosing(): boolean {
+  return closing;
+}
+
 export function pickerHtml(): string {
-  if (state.picker.open !== true) return "";
+  if (state.picker.open !== true) {
+    entering = false;
+    closing = false;
+    return "";
+  }
+  const enterClass = entering ? " entering" : "";
+  const closeClass = closing ? " closing" : "";
+  entering = false;
   const search = state.picker.search.trim().toLowerCase();
   const models = state.picker.models.filter(
     (model) =>
@@ -57,8 +80,8 @@ export function pickerHtml(): string {
     .map(([provider, list]) => `<div class="micro provider-label">${esc(provider)}</div>${list.map(rowFor).join("")}`)
     .join("");
   const errorLine = state.picker.error === "" ? "" : `<p class="notice">${esc(state.picker.error)}</p>`;
-  return `<div class="sheet-backdrop" data-action="close-picker"></div>
-    <aside class="sheet">
+  return `<div class="sheet-backdrop${enterClass}${closeClass}" data-action="close-picker"></div>
+    <aside class="sheet${enterClass}${closeClass}">
       <header class="sheet-head">
         <div class="sheet-title"><span class="micro">Session settings</span><strong>Model &amp; thinking</strong></div>
         <button class="chip" data-action="close-picker">Done</button>

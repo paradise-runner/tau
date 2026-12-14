@@ -63,6 +63,21 @@ test("sessions and their files survive a daemon restart, and delete removes the 
     const list = (await (await fetch(`http://127.0.0.1:${port}/sessions`)).json()) as Array<{ id: string }>;
     assert.ok(list.some((session) => session.id === created.id));
 
+    const badQueue = await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(created.id)}/queue/remove`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(badQueue.status, 400);
+    const emptyQueue = (await (
+      await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(created.id)}/queue/remove`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "followUp", index: 0 }),
+      })
+    ).json()) as { ok: boolean; steering: string[]; followUp: string[] };
+    assert.deepEqual(emptyQueue, { ok: true, steering: [], followUp: [] });
+
     await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(created.id)}`, { method: "DELETE" });
     assert.equal(existsSync(created.file), false);
   } finally {
