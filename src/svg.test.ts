@@ -18,6 +18,7 @@ test("svg path detection", () => {
 test("extract svg path from tool args", () => {
   assert.equal(svgPathFromToolArgs({ path: "diagram.svg", content: "<svg/>" }, "/repo"), "diagram.svg");
   assert.equal(svgPathFromToolArgs({ file_path: "/repo/icons/a.svg" }, "/repo"), "icons/a.svg");
-  assert.equal(svgPathFromToolArgs({ command: "python build.py --out charts/plot.svg" }, "/repo"), "charts/plot.svg");
+  assert.equal(svgPathFromToolArgs({ command: "python build.py --out charts/plot.svg" }, "/repo"), null);
+  assert.equal(svgPathFromToolArgs({ command: "rm -rf design/logo.svg" }, "/repo"), null);
   assert.equal(svgPathFromToolArgs({ path: "notes.md" }, "/repo"), null);
 });

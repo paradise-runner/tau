@@ -23,7 +23,7 @@ export function normalizeSvgPath(path: string, projectPath?: string): string | n
   return clean;
 }
 
-/** Pull an SVG path out of write/edit-style tool args or a shell command. */
+/** Pull an SVG path out of write/edit-style tool args. Shell commands are ignored. */
 export function svgPathFromToolArgs(args: unknown, projectPath?: string): string | null {
   if (args === null || typeof args !== "object") return null;
   const record = args as Record<string, unknown>;
@@ -33,11 +33,6 @@ export function svgPathFromToolArgs(args: unknown, projectPath?: string): string
       const result = normalizeSvgPath(value, projectPath);
       if (result !== null) return result;
     }
-  }
-  const command = record["command"] ?? record["cmd"];
-  if (typeof command === "string") {
-    const match = /(?:^|[\s"'`=(])((?:\.{1,2}\/)?[^\s"'`<>|;&)]+\.svg)(?=$|[\s"'`<>|;&),])/i.exec(command);
-    if (match !== null) return normalizeSvgPath(match[1], projectPath);
   }
   return null;
 }
