@@ -16,4 +16,5 @@ await build({
 await cp("src/client/index.html", `${out}/index.html`);
 await cp("src/client/styles.css", `${out}/styles.css`);
 await cp("src/client/manifest.webmanifest", `${out}/manifest.webmanifest`);
+await cp("design/logo.svg", `${out}/favicon.svg`);
 writeIcons(out);

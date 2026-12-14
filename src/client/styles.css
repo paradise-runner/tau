@@ -2,6 +2,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 :root {
   color-scheme: light;
   --bg: #e9e4dc;
@@ -12,13 +16,13 @@
   --faint: #a39a8c;
   --line: #d3ccc0;
   --line-strong: #b9b0a2;
-  --accent: #b0542c;
-  --accent-soft: rgba(176, 84, 44, 0.12);
+  --accent: #a34b25;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
   --green: #3f7a52;
   --red: #b0483c;
   --user-bg: #e2dcd2;
   --code-bg: #e4dfd6;
-  --btn-bg: #191714;
+  --btn-bg: var(--accent);
   --btn-ink: #f2eee7;
 }
 
@@ -33,12 +37,12 @@
   --line: #302d28;
   --line-strong: #45413a;
   --accent: #e08a5f;
-  --accent-soft: rgba(224, 138, 95, 0.14);
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
   --green: #63b07f;
   --red: #d96c5f;
   --user-bg: #24221e;
   --code-bg: #262420;
-  --btn-bg: #ece7dd;
+  --btn-bg: var(--accent);
   --btn-ink: #191714;
 }
 
@@ -54,12 +58,12 @@
     --line: #302d28;
     --line-strong: #45413a;
     --accent: #e08a5f;
-    --accent-soft: rgba(224, 138, 95, 0.14);
+    --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
     --green: #63b07f;
     --red: #d96c5f;
     --user-bg: #24221e;
     --code-bg: #262420;
-    --btn-bg: #ece7dd;
+    --btn-bg: var(--accent);
     --btn-ink: #191714;
   }
 }
@@ -169,7 +173,7 @@ button {
 }
 
 .tab.active {
-  color: var(--ink);
+  color: var(--accent);
   background: transparent;
 }
 
@@ -180,7 +184,7 @@ button {
   left: 24%;
   right: 24%;
   height: 2px;
-  background: var(--ink);
+  background: var(--accent);
 }
 
 .shell.chat-open .rail {
@@ -230,14 +234,14 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--accent);
   padding: 6px 9px;
   border-radius: 4px;
   font-size: 10.5px;
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ink);
+  color: var(--accent);
   white-space: nowrap;
 }
 
@@ -255,7 +259,7 @@ button {
   font-weight: 650;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent);
 }
 
 .textbtn:active {
@@ -502,7 +506,7 @@ button {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--green);
+  background: var(--accent);
   margin-right: 5px;
   vertical-align: 1px;
 }
@@ -757,7 +761,7 @@ button {
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--muted);
+  color: var(--accent);
 }
 
 .live-status::before {
@@ -765,8 +769,8 @@ button {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 .live-text {
@@ -983,16 +987,17 @@ summary.meta-line::-webkit-details-marker {
 .jump-btn {
   position: absolute;
   right: 16px;
-  bottom: calc(92px + env(safe-area-inset-bottom));
+  bottom: calc(100% + 10px);
   z-index: 5;
-  width: 34px;
-  height: 34px;
-  border-radius: 4px;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
   background: var(--panel);
   border: 1px solid var(--line-strong);
-  color: var(--ink);
+  color: var(--accent);
   display: grid;
   place-items: center;
+  box-shadow: 0 2px 10px rgba(20, 18, 15, 0.14);
 }
 
 /* Images, ask cards, lightbox */
@@ -1132,6 +1137,7 @@ summary.meta-line::-webkit-details-marker {
 
 /* Composer */
 .composer-area {
+  position: relative;
   border-top: 1px solid var(--line);
   background: var(--bg);
 }
@@ -1409,7 +1415,7 @@ summary.meta-line::-webkit-details-marker {
   height: 12px;
   align-self: center;
   border: 2px solid var(--line-strong);
-  border-top-color: var(--ink);
+  border-top-color: var(--accent);
   border-radius: 50%;
   animation: work-spin 0.7s linear infinite;
 }
@@ -1834,6 +1840,31 @@ summary.meta-line::-webkit-details-marker {
 }
 
 /* Settings */
+.swatches {
+  display: flex;
+  gap: 10px;
+  flex: none;
+}
+
+.swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  position: relative;
+}
+
+.swatch::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+
+.swatch.active {
+  box-shadow: 0 0 0 2px var(--ink);
+}
+
 .setting-row {
   display: flex;
   align-items: center;
@@ -1918,7 +1949,7 @@ summary.meta-line::-webkit-details-marker {
 
   .tab.active {
     background: var(--accent-soft);
-    color: var(--ink);
+    color: var(--accent);
   }
 
   .tab.active::before {

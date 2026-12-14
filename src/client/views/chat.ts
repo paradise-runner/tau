@@ -196,7 +196,7 @@ export function chatHtml(): string {
       </div>
       ${filesButton}
     </header>
-    <div class="transcript" id="transcript">
+    <div class="transcript" id="transcript" data-session="${esc(state.openSessionId ?? "")}">
       ${messages.map((message, index) => renderMessage(message, index, answered)).join("")}
       <div class="assistant" id="live-msg" hidden>
         <div class="assistant-head">
@@ -209,8 +209,8 @@ export function chatHtml(): string {
       ${state.notice === "" ? "" : `<div class="notice">${esc(state.notice)}</div>`}
     </div>
     ${previewHtml()}
-    <button class="jump-btn" id="jump-btn" data-action="jump-bottom" hidden>${icon("arrowDown", "sm")}</button>
     <div class="composer-area">
+      <button class="jump-btn" id="jump-btn" data-action="jump-bottom" aria-label="Jump to latest" hidden>${icon("arrowDown", "sm")}</button>
       ${slashMenuHtml()}
       ${attachments === "" ? "" : `<div class="attachments">${attachments}</div>`}
       ${queued === "" ? "" : `<div class="queue-bar">${queued}</div>`}

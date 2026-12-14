@@ -10,6 +10,7 @@ import {
   getSendKey,
   icon,
   isTouch,
+  THEME_COLORS,
 } from "./ui.ts";
 import {
   openSession,
@@ -182,6 +183,8 @@ function render(): void {
   const activeId = activeBefore?.id ?? "";
   const selectionStart = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionStart : null;
   const transcriptBefore = document.getElementById("transcript");
+  const sameChat = transcriptBefore !== null && transcriptBefore.dataset["session"] === (state.openSessionId ?? "");
+  const scrollTopBefore = transcriptBefore?.scrollTop ?? 0;
   const nearBottom =
     transcriptBefore === null ||
     transcriptBefore.scrollHeight - transcriptBefore.scrollTop - transcriptBefore.clientHeight < 140;
@@ -217,7 +220,10 @@ function render(): void {
     }
   }
   const transcriptAfter = document.getElementById("transcript");
-  if (transcriptAfter !== null && nearBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
+  if (transcriptAfter !== null) {
+    if (nearBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
+    else if (sameChat) transcriptAfter.scrollTop = scrollTopBefore;
+  }
   updateLiveDom();
   updateJumpButton();
   const previewPanel = document.querySelector(".preview-float") as HTMLElement | null;
@@ -967,6 +973,13 @@ root.addEventListener("click", (event) => {
       applyTheme();
       render();
     }
+  } else if (action === "set-theme-color") {
+    const value = target.dataset["value"];
+    if (THEME_COLORS.some((color) => color.id === value)) {
+      localStorage.setItem("tau.themeColor", value!);
+      applyTheme();
+      render();
+    }
   } else if (action === "open-settings") {
     state.settingsOpen = true;
     render();
@@ -1210,6 +1223,7 @@ root.addEventListener("keydown", (event) => {
 
 async function boot(): Promise<void> {
   applyTheme();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   const location = readCache<{ tab?: string; sessionId?: string | null }>("tau.location");
   state.tab = location?.tab === "projects" ? "projects" : "casual";
   state.projects = readCache<Project[]>("tau.cache.projects") ?? [];

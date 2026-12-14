@@ -1,18 +1,23 @@
 import { state } from "../state.ts";
 import {
   esc,
+  effectiveDark,
   favKey,
   getDefaultModel,
   getDefaultThinking,
   getPathRoot,
   getSendKey,
   getTheme,
+  getThemeColor,
   getThinkingPref,
+  THEME_COLORS,
   type Theme,
 } from "../ui.ts";
 
 export function settingsHtml(): string {
   const theme = getTheme();
+  const themeColor = getThemeColor();
+  const dark = effectiveDark();
   const options: Theme[] = ["light", "dark", "system"];
   const sendKey = getSendKey();
   const thinkingPref = getThinkingPref();
@@ -38,6 +43,15 @@ export function settingsHtml(): string {
         </div>
         <div class="seg-group">
           ${options.map((option) => `<button class="seg ${theme === option ? "active" : ""}" data-action="set-theme" data-theme-choice="${option}">${option[0]!.toUpperCase()}${option.slice(1)}</button>`).join("")}
+        </div>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Theme color</strong>
+          <span>Accent used across the interface.</span>
+        </div>
+        <div class="swatches">
+          ${THEME_COLORS.map((color) => `<button class="swatch ${themeColor === color.id ? "active" : ""}" data-action="set-theme-color" data-value="${color.id}" style="--swatch:${dark ? color.dark : color.light}" aria-label="${color.name}" title="${color.name}"></button>`).join("")}
         </div>
       </div>
       <div class="section-head"><span class="micro">Chat</span></div>

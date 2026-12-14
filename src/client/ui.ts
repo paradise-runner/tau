@@ -10,9 +10,24 @@ export function renderMarkdown(text: string): string {
 
 export type Theme = "system" | "light" | "dark";
 
+export const THEME_COLORS = [
+  { id: "clay", name: "Clay", light: "#a34b25", dark: "#e08a5f" },
+  { id: "ink", name: "Ink", light: "#3c3a36", dark: "#c9c2b6" },
+  { id: "olive", name: "Olive", light: "#5b6b2f", dark: "#a8bd6a" },
+  { id: "ocean", name: "Ocean", light: "#2f6b8f", dark: "#6fb3d9" },
+  { id: "plum", name: "Plum", light: "#7a4368", dark: "#c98bb4" },
+] as const;
+
+export type ThemeColor = (typeof THEME_COLORS)[number]["id"];
+
 export function getTheme(): Theme {
   const value = localStorage.getItem("tau.theme");
   return value === "light" || value === "dark" ? value : "system";
+}
+
+export function getThemeColor(): ThemeColor {
+  const value = localStorage.getItem("tau.themeColor");
+  return THEME_COLORS.some((color) => color.id === value) ? (value as ThemeColor) : "clay";
 }
 
 export function effectiveDark(): boolean {
@@ -24,8 +39,11 @@ export function applyTheme(): void {
   const theme = getTheme();
   if (theme === "system") document.documentElement.removeAttribute("data-theme");
   else document.documentElement.setAttribute("data-theme", theme);
+  const dark = effectiveDark();
   const meta = document.getElementById("theme-color");
-  if (meta !== null) meta.setAttribute("content", effectiveDark() ? "#161513" : "#e9e4dc");
+  if (meta !== null) meta.setAttribute("content", dark ? "#161513" : "#e9e4dc");
+  const color = THEME_COLORS.find((option) => option.id === getThemeColor())!;
+  document.documentElement.style.setProperty("--accent", dark ? color.dark : color.light);
 }
 
 export function getSendKey(): "enter" | "meta" {

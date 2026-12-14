@@ -51,29 +51,79 @@ function roundRectCoverage(px, py, x, y, w, h, r) {
   return Math.max(0, Math.min(1, 0.5 - distance));
 }
 
+function clamp01(value) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function segmentDistance(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = dx * dx + dy * dy;
+  const t = len === 0 ? 0 : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len));
+  return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+}
+
+// Flattens the logo glyph path (design/logo.svg, 64x64 viewBox) into line segments.
+function glyphSegments(size) {
+  const k = size / 64;
+  const segments = [];
+  const line = (ax, ay, bx, by) => segments.push([ax * k, ay * k, bx * k, by * k]);
+  const cubic = (x0, y0, x1, y1, x2, y2, x3, y3) => {
+    let px = x0;
+    let py = y0;
+    for (let i = 1; i <= 16; i++) {
+      const t = i / 16;
+      const u = 1 - t;
+      const x = u ** 3 * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t ** 3 * x3;
+      const y = u ** 3 * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t ** 3 * y3;
+      line(px, py, x, y);
+      px = x;
+      py = y;
+    }
+  };
+  line(17.5, 22.5, 46.5, 22.5);
+  line(31.5, 22.5, 31.5, 36.5);
+  cubic(31.5, 36.5, 31.5, 43, 35.5, 45.5, 41, 45.5);
+  cubic(41, 45.5, 43.8, 45.5, 46, 44.6, 47.5, 43.2);
+  return segments;
+}
+
+const INK = [25, 23, 20]; // #191714
+const GLYPH = [242, 238, 231]; // #f2eee7
+const ACCENT = [224, 138, 95]; // #e08a5f
+
 function drawIcon(size) {
   const pixels = Buffer.alloc(size * size * 4);
   const s = size;
+  const segments = glyphSegments(s);
+  const halfStroke = (8.5 / 2) * (s / 64);
+  const dotX = 49 * (s / 64);
+  const dotY = 28.5 * (s / 64);
+  const dotR = 3.4 * (s / 64);
   for (let y = 0; y < s; y++) {
     for (let x = 0; x < s; x++) {
       const p = (y * s + x) * 4;
-      const bg = roundRectCoverage(x + 0.5, y + 0.5, 0, 0, s, s, s * 0.2);
-      // Accent gradient background.
-      const t = y / s;
-      let r = Math.round(43 + (10 - 43) * t);
-      let g = Math.round(155 + (132 - 155) * t);
-      let b = 255;
-      // White tau glyph: crossbar, stem, foot.
-      const bar = roundRectCoverage(x + 0.5, y + 0.5, s * 0.26, s * 0.27, s * 0.48, s * 0.1, s * 0.05);
-      const stem = roundRectCoverage(x + 0.5, y + 0.5, s * 0.43, s * 0.27, s * 0.14, s * 0.47, s * 0.07);
-      const foot = roundRectCoverage(x + 0.5, y + 0.5, s * 0.52, s * 0.65, s * 0.22, s * 0.09, s * 0.045);
-      const glyph = Math.max(bar, stem, foot);
-      r = Math.round(r + (255 - r) * glyph);
-      g = Math.round(g + (255 - g) * glyph);
-      b = Math.round(b + (255 - b) * glyph);
-      pixels[p] = r;
-      pixels[p + 1] = g;
-      pixels[p + 2] = b;
+      const px = x + 0.5;
+      const py = y + 0.5;
+      const bg = roundRectCoverage(px, py, 0, 0, s, s, s * (15 / 64));
+      let distance = Infinity;
+      for (const [ax, ay, bx, by] of segments) {
+        distance = Math.min(distance, segmentDistance(px, py, ax, ay, bx, by));
+      }
+      const glyph = clamp01(halfStroke + 0.5 - distance);
+      const dot = clamp01(dotR + 0.5 - Math.hypot(px - dotX, py - dotY));
+      let r = INK[0];
+      let g = INK[1];
+      let b = INK[2];
+      r += (GLYPH[0] - r) * glyph;
+      g += (GLYPH[1] - g) * glyph;
+      b += (GLYPH[2] - b) * glyph;
+      r += (ACCENT[0] - r) * dot;
+      g += (ACCENT[1] - g) * dot;
+      b += (ACCENT[2] - b) * dot;
+      pixels[p] = Math.round(r);
+      pixels[p + 1] = Math.round(g);
+      pixels[p + 2] = Math.round(b);
       pixels[p + 3] = Math.round(255 * bg);
     }
   }
