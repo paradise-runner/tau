@@ -479,15 +479,45 @@ button {
   text-align: left;
 }
 
-.glyph {
-  width: 34px;
-  height: 34px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  display: grid;
-  place-items: center;
-  color: var(--ink);
+.check {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  color: var(--panel);
+}
+
+.check.on {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.session-row.selected .session-title {
+  color: var(--accent);
+}
+
+.bulk-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.bulk-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.btn:disabled {
+  opacity: 0.4;
 }
 
 .session-main {

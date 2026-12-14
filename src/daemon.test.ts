@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync } from "node:fs";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,6 +80,63 @@ test("sessions and their files survive a daemon restart, and delete removes the 
 
     await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(created.id)}`, { method: "DELETE" });
     assert.equal(existsSync(created.file), false);
+  } finally {
+    if (daemon.exitCode === null) await stopDaemon(daemon);
+  }
+});
+
+test("sessions archive, restore, and auto-archive past the configured threshold", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tau-daemon-"));
+  const port = await freePort();
+  let daemon = await startDaemon(dataDir, port);
+  try {
+    const created = (await (
+      await fetch(`http://127.0.0.1:${port}/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "casual" }),
+      })
+    ).json()) as { id: string; file: string };
+    await writeFile(created.file, "");
+    const sessionUrl = `http://127.0.0.1:${port}/sessions/${encodeURIComponent(created.id)}`;
+
+    const archived = (await (
+      await fetch(sessionUrl, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ archived: true }),
+      })
+    ).json()) as { archivedAt?: number };
+    assert.equal(typeof archived.archivedAt, "number");
+
+    const restored = (await (
+      await fetch(sessionUrl, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ archived: false }),
+      })
+    ).json()) as { archivedAt?: number };
+    assert.equal(restored.archivedAt, undefined);
+
+    await stopDaemon(daemon);
+    const sessionsPath = join(dataDir, "data", "sessions.json");
+    const stored = JSON.parse(await readFile(sessionsPath, "utf8")) as Array<Record<string, unknown>>;
+    stored[0]!["updatedAt"] = Date.now() - 31 * 86_400_000;
+    await writeFile(sessionsPath, JSON.stringify(stored));
+    await writeFile(join(dataDir, "data", "settings.json"), JSON.stringify({ autoArchiveDays: 30 }));
+    daemon = await startDaemon(dataDir, port);
+
+    const swept = (await (await fetch(`http://127.0.0.1:${port}/sessions`)).json()) as Array<{ id: string; archivedAt?: number }>;
+    assert.equal(typeof swept.find((session) => session.id === created.id)?.archivedAt, "number");
+
+    const afterSweep = (await (
+      await fetch(sessionUrl, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ archived: false }),
+      })
+    ).json()) as { archivedAt?: number };
+    assert.equal(afterSweep.archivedAt, undefined);
   } finally {
     if (daemon.exitCode === null) await stopDaemon(daemon);
   }

@@ -1,63 +1,102 @@
 import { state, type SessionInfo } from "../state.ts";
 import { esc, getPathRoot, icon, timeAgo } from "../ui.ts";
 
-export function sessionRow(session: SessionInfo): string {
-  const live = session.isStreaming === true;
-  return `<li class="session-row">
-    <button class="session-open" data-action="open-session" data-id="${session.id}">
-      <span class="glyph">${icon(session.kind === "casual" ? "chat" : "folder", "sm")}</span>
-      <span class="session-main">
-        <span class="session-title">${esc(session.title)}</span>
-        <span class="session-meta">${live ? `<span class="live-dot"></span>Working · ` : ""}${timeAgo(session.updatedAt)}</span>
-      </span>
-    </button>
-    <button class="iconbtn muted" data-action="delete-session" data-id="${session.id}" aria-label="Delete session">${icon("x", "sm")}</button>
-  </li>`;
-}
-
 export function matchesSearch(session: SessionInfo): boolean {
   const query = state.search.trim().toLowerCase();
   return query === "" || session.title.toLowerCase().includes(query);
 }
 
+export function sessionsInScope(scope: string): SessionInfo[] {
+  return state.sessions
+    .filter((session) => session.archivedAt === undefined && matchesSearch(session))
+    .filter((session) => (scope === "casual" ? session.kind === "casual" : session.projectId === scope))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function selectingScope(scope: string): boolean {
+  return state.selecting?.scope === scope;
+}
+
+function isSelected(id: string): boolean {
+  return state.selecting?.ids.includes(id) === true;
+}
+
+export function sessionRow(session: SessionInfo, selecting = false): string {
+  const live = session.isStreaming === true;
+  const selected = selecting && isSelected(session.id);
+  return `<li class="session-row${selected ? " selected" : ""}">
+    <button class="session-open" data-action="${selecting ? "toggle-select" : "open-session"}" data-id="${session.id}">
+      ${selecting ? `<span class="check${selected ? " on" : ""}">${selected ? icon("check", "xs") : ""}</span>` : ""}
+      <span class="session-main">
+        <span class="session-title">${esc(session.title)}</span>
+        <span class="session-meta">${live ? `<span class="live-dot"></span>Working · ` : ""}${timeAgo(session.updatedAt)}</span>
+      </span>
+    </button>
+  </li>`;
+}
+
+function bulkBarHtml(scope: string): string {
+  const visibleIds = sessionsInScope(scope).map((session) => session.id);
+  const selected = state.selecting?.ids.length ?? 0;
+  const allSelected = visibleIds.length > 0 && visibleIds.every(isSelected);
+  return `<div class="bulk-bar">
+    <span class="micro">${selected} selected</span>
+    <div class="bulk-actions">
+      <button class="btn" data-action="select-all" data-scope="${esc(scope)}">${allSelected ? "Clear" : "All"}</button>
+      <button class="btn" data-action="bulk-archive" ${selected === 0 ? "disabled" : ""}>Archive</button>
+      <button class="btn" data-action="bulk-delete" ${selected === 0 ? "disabled" : ""}>Delete</button>
+      <button class="btn" data-action="cancel-select">Done</button>
+    </div>
+  </div>`;
+}
 
 export function searchBarHtml(): string {
   return `<div class="search-bar">${icon("search", "sm")}<input id="session-search" type="text" placeholder="Search sessions" value="${esc(state.search)}" autocomplete="off" /></div>`;
 }
 
 export function casualTabHtml(): string {
-  const sessions = state.sessions.filter((session) => session.kind === "casual" && matchesSearch(session));
+  const sessions = sessionsInScope("casual");
   const count = sessions.length;
+  const selecting = selectingScope("casual");
   return `<header class="screen-head">
       <div class="screen-head-main">
         <span class="screen-title">Casual</span>
         <span class="count">${count} conversation${count === 1 ? "" : "s"}</span>
       </div>
-      <div class="topbar-actions"><button class="btn" data-action="new-casual">${icon("plus", "xs")}New</button></div>
+      <div class="topbar-actions">
+        ${count === 0 || selecting ? "" : `<button class="btn" data-action="start-select" data-scope="casual">Select</button>`}
+        <button class="btn" data-action="new-casual">${icon("plus", "xs")}New</button>
+      </div>
     </header>
+    ${selecting ? bulkBarHtml("casual") : ""}
     ${searchBarHtml()}
     <div class="section-head"><span class="micro">Recent</span></div>
     <ul class="session-list">
-      ${sessions.map(sessionRow).join("") || `<li class="empty">${state.search.trim() === "" ? "Ask anything. Casual chats are not tied to a project." : "No matching chats."}</li>`}
+      ${sessions.map((session) => sessionRow(session, selecting)).join("") || `<li class="empty">${state.search.trim() === "" ? "Ask anything. Casual chats are not tied to a project." : "No matching chats."}</li>`}
     </ul>`;
 }
 
 export function projectsTabHtml(): string {
   const searching = state.search.trim() !== "";
   const visible = state.projects
-    .map((project) => ({
-      project,
-      sessions: state.sessions.filter((session) => session.projectId === project.id && matchesSearch(session)),
-      allCount: state.sessions.filter((session) => session.projectId === project.id).length,
-    }))
+    .map((project) => {
+      const all = state.sessions.filter((session) => session.projectId === project.id && session.archivedAt === undefined);
+      return {
+        project,
+        sessions: sessionsInScope(project.id),
+        allCount: all.length,
+      };
+    })
     .filter(({ sessions }) => !searching || sessions.length > 0);
   const inbox = visible
     .map(({ project, sessions, allCount }) => {
+      const selecting = selectingScope(project.id);
       const collapsed = !searching && state.collapsed[project.id] === true;
       const body = collapsed
         ? ""
         : `<div class="group-body">
-            <ul class="session-list">${sessions.map(sessionRow).join("")}</ul>
+            ${selecting ? bulkBarHtml(project.id) : ""}
+            <ul class="session-list">${sessions.map((session) => sessionRow(session, selecting)).join("")}</ul>
             ${sessions.length === 0 ? `<p class="empty">No sessions yet.</p>` : ""}
           </div>`;
       return `<section class="group">
@@ -67,6 +106,7 @@ export function projectsTabHtml(): string {
             <span class="group-name">${esc(project.name)}</span>
             <span class="count">${searching ? `${sessions.length}/${allCount}` : allCount}</span>
           </button>
+          ${allCount === 0 || selecting ? "" : `<button class="iconbtn muted" data-action="start-select" data-scope="${project.id}" aria-label="Select sessions in ${esc(project.name)}">${icon("check", "sm")}</button>`}
           <button class="iconbtn muted" data-action="new-session" data-id="${project.id}" aria-label="New session in ${esc(project.name)}">${icon("plus", "sm")}</button>
         </div>
         ${body}

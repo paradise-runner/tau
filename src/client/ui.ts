@@ -104,6 +104,8 @@ export const ICONS: Record<string, string> = {
   arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   check: '<path d="m5 12 4 4 10-9"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  archive: '<rect x="4" y="4" width="16" height="5"/><path d="M6 9v10h12V9M10 13h4"/>',
+  restore: '<path d="M4 12a8 8 0 1 0 2.3-5.7L4 8"/><path d="M4 4v4h4"/>',
   pencil: '<path d="M4 20h4L19 9l-4-4L4 16v4Z"/><path d="m13.5 6.5 4 4"/>',
   image: '<rect x="4" y="4" width="16" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m4 17 5-4 4 3 3-2 4 4"/>',
   star: '<path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9L12 3Z"/>',

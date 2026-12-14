@@ -24,12 +24,17 @@ if (!isLoopbackHost(host) && token === "") {
 const app = Fastify({ logger: { level: "warn" }, bodyLimit });
 const browserSockets = new Set<WebSocket>();
 
+// Browsers and home-screen installers fetch icons/manifest without cookies.
+const publicAssets = new Set(["/favicon.svg", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"]);
+
 app.addHook("onRequest", async (request, reply) => {
   const hostHeader = request.headers.host;
   if (!hostAllowed(hostHeader) || !originAllowed(request.headers.origin, hostHeader)) {
     return reply.code(403).send({ error: "Forbidden." });
   }
   if (token === "") return;
+  const path = request.url.split("?")[0] ?? "";
+  if ((request.method === "GET" || request.method === "HEAD") && publicAssets.has(path)) return;
   const query = request.query as Record<string, unknown>;
   const queryToken = typeof query["token"] === "string" ? query["token"] : undefined;
   const provided = queryToken ?? tokenFromHeaders(request.headers);
@@ -101,6 +106,16 @@ app.delete("/api/projects/:id", async (request, reply) => {
 // --- sessions ---
 
 app.get("/api/sessions", async () => ({ sessions: await daemonJson("/sessions") }));
+
+app.post("/api/sessions/archive", async (request) =>
+  daemonJson("/sessions/archive", { method: "POST", body: JSON.stringify(request.body ?? {}) }),
+);
+
+app.get("/api/settings", async () => daemonJson("/settings"));
+
+app.patch("/api/settings", async (request) =>
+  daemonJson("/settings", { method: "PATCH", body: JSON.stringify(request.body ?? {}) }),
+);
 
 app.get("/api/models", async () => daemonJson("/models"));
 

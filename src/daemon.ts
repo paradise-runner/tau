@@ -12,7 +12,7 @@ import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
 import { createAskUserTool } from "./askUserTool.ts";
 import { hostAllowed, originAllowed } from "./auth.ts";
-import { casualDir, piSessionDir, sessionsFile } from "./paths.ts";
+import { casualDir, piSessionDir, sessionsFile, settingsFile } from "./paths.ts";
 import { readJson, writeJson } from "./store.ts";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -27,6 +27,11 @@ export interface SessionRecord {
   title: string;
   createdAt: number;
   updatedAt: number;
+  archivedAt?: number;
+}
+
+interface DaemonSettings {
+  autoArchiveDays: number;
 }
 
 export type ClientBlock =
@@ -58,6 +63,7 @@ const sockets = new Set<WebSocket>();
 const live = new Map<string, LiveSession>();
 const opening = new Map<string, Promise<AgentSession>>();
 let records: SessionRecord[] = [];
+let daemonSettings: DaemonSettings = { autoArchiveDays: 0 };
 let saveChain: Promise<void> = Promise.resolve();
 
 function broadcast(message: unknown): void {
@@ -78,6 +84,23 @@ function save(): Promise<void> {
 
 function findRecord(id: string): SessionRecord | undefined {
   return records.find((record) => record.id === id);
+}
+
+// Bulk and scheduled archiving skip streaming sessions; manual archive aborts first.
+async function archiveOlderThan(days: number): Promise<number> {
+  const cutoff = Date.now() - days * 86_400_000;
+  let count = 0;
+  for (const record of records) {
+    if (record.archivedAt !== undefined || record.updatedAt > cutoff) continue;
+    if (live.get(record.id)?.session.isStreaming === true) continue;
+    record.archivedAt = Date.now();
+    count += 1;
+  }
+  if (count > 0) {
+    await save();
+    broadcast({ type: "sessions_changed" });
+  }
+  return count;
 }
 
 async function ensureSession(record: SessionRecord): Promise<AgentSession> {
@@ -488,13 +511,48 @@ app.patch("/sessions/:id", async (request, reply) => {
   const record = findRecord(id);
   if (record === undefined) return reply.code(404).send({ error: "Session not found." });
   const body = (request.body ?? {}) as Record<string, unknown>;
-  const title = typeof body["title"] === "string" ? body["title"].trim().slice(0, 120) : "";
-  if (title === "") return reply.code(400).send({ error: "Title is required." });
-  record.title = title;
-  record.updatedAt = Date.now();
+  const hasTitle = typeof body["title"] === "string";
+  const archived = typeof body["archived"] === "boolean" ? body["archived"] : undefined;
+  if (!hasTitle && archived === undefined) return reply.code(400).send({ error: "Title or archived is required." });
+  if (hasTitle) {
+    const title = (body["title"] as string).trim().slice(0, 120);
+    if (title === "") return reply.code(400).send({ error: "Title is required." });
+    record.title = title;
+    record.updatedAt = Date.now();
+  }
+  if (archived === true && record.archivedAt === undefined) {
+    const loaded = live.get(id);
+    if (loaded?.session.isStreaming === true) await loaded.session.abort();
+    record.archivedAt = Date.now();
+  } else if (archived === false) {
+    delete record.archivedAt;
+  }
   await save();
   broadcast({ type: "sessions_changed" });
   return record;
+});
+
+app.post("/sessions/archive", async (request, reply) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const days = body["olderThanDays"];
+  if (typeof days !== "number" || !Number.isFinite(days) || days <= 0) {
+    return reply.code(400).send({ error: "olderThanDays must be a positive number." });
+  }
+  return { archived: await archiveOlderThan(days) };
+});
+
+app.get("/settings", async () => daemonSettings);
+
+app.patch("/settings", async (request, reply) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const days = body["autoArchiveDays"];
+  if (typeof days !== "number" || !Number.isFinite(days) || days < 0) {
+    return reply.code(400).send({ error: "autoArchiveDays must be zero or a positive number." });
+  }
+  daemonSettings = { autoArchiveDays: Math.floor(days) };
+  await writeJson(settingsFile(), daemonSettings);
+  if (daemonSettings.autoArchiveDays > 0) await archiveOlderThan(daemonSettings.autoArchiveDays);
+  return daemonSettings;
 });
 
 app.post("/sessions/:id/prompt", async (request, reply) => {
@@ -606,6 +664,15 @@ app.delete("/sessions/:id", async (request, reply) => {
 
 records = (await readJson<SessionRecord[]>(sessionsFile(), [])).filter((record) => existsSync(record.file));
 await save();
+const storedSettings = await readJson<Partial<DaemonSettings>>(settingsFile(), {});
+const storedDays = storedSettings.autoArchiveDays;
+if (typeof storedDays === "number" && Number.isFinite(storedDays) && storedDays >= 0) {
+  daemonSettings = { autoArchiveDays: Math.floor(storedDays) };
+}
+if (daemonSettings.autoArchiveDays > 0) await archiveOlderThan(daemonSettings.autoArchiveDays);
+setInterval(() => {
+  if (daemonSettings.autoArchiveDays > 0) void archiveOlderThan(daemonSettings.autoArchiveDays);
+}, 6 * 3600_000).unref();
 
 const modelRuntime = await ModelRuntime.create({});
 const availableModels = await modelRuntime.getAvailable();

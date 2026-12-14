@@ -1,4 +1,4 @@
-import { state } from "../state.ts";
+import { state, type SessionInfo } from "../state.ts";
 import {
   esc,
   effectiveDark,
@@ -10,11 +10,26 @@ import {
   getTheme,
   getThemeColor,
   getThinkingPref,
+  icon,
   THEME_COLORS,
+  timeAgo,
   type Theme,
 } from "../ui.ts";
 
 export function settingsHtml(): string {
+  const archived = state.sessions
+    .filter((session) => session.archivedAt !== undefined)
+    .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  const archivedRow = (session: SessionInfo): string => `<li class="session-row">
+      <span class="session-open">
+        <span class="session-main">
+          <span class="session-title">${esc(session.title)}</span>
+          <span class="session-meta">${timeAgo(session.archivedAt ?? session.updatedAt)}</span>
+        </span>
+      </span>
+      <button class="iconbtn muted" data-action="restore-session" data-id="${session.id}" aria-label="Restore session">${icon("restore", "sm")}</button>
+      <button class="iconbtn muted" data-action="delete-session" data-id="${session.id}" aria-label="Delete session">${icon("x", "sm")}</button>
+    </li>`;
   const theme = getTheme();
   const themeColor = getThemeColor();
   const dark = effectiveDark();
@@ -110,6 +125,29 @@ export function settingsHtml(): string {
         </div>
         <input id="paths-root-input" class="setting-select" type="text" placeholder="~/git" value="${esc(getPathRoot())}" autocomplete="off" />
       </div>
+      <div class="section-head"><span class="micro">Sessions</span></div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Auto-archive</strong>
+          <span>Archive idle sessions after this long. Off by default.</span>
+        </div>
+        <select id="auto-archive-select" class="setting-select">
+          <option value="0" ${state.autoArchiveDays === 0 ? "selected" : ""}>Off</option>
+          <option value="30" ${state.autoArchiveDays === 30 ? "selected" : ""}>30 days</option>
+          <option value="90" ${state.autoArchiveDays === 90 ? "selected" : ""}>90 days</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Archive inactive</strong>
+          <span>Archive every session untouched for 30 days.</span>
+        </div>
+        <button class="btn" data-action="archive-old">Archive now</button>
+      </div>
+      <div class="section-head"><span class="micro">Archived (${archived.length})</span></div>
+      <ul class="session-list">
+        ${archived.length === 0 ? `<li class="empty">No archived sessions.</li>` : archived.map(archivedRow).join("")}
+      </ul>
     </div>
   </section>`;
 }

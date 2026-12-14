@@ -30,7 +30,7 @@ import {
 } from "./state.ts";
 import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
 import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
-import { casualTabHtml, projectsTabHtml } from "./views/list.ts";
+import { casualTabHtml, projectsTabHtml, sessionsInScope } from "./views/list.ts";
 import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
 import { settingsHtml } from "./views/settings.ts";
 
@@ -353,19 +353,25 @@ function updateChat(): void {
   if (!patchChat()) render();
 }
 
+let lastRenderedView = "";
+
 function render(): void {
   const activeBefore = document.activeElement as HTMLElement | null;
   const activeId = activeBefore?.id ?? "";
   const selectionStart = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionStart : null;
   const selectionEnd = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionEnd : null;
+  const chatOpen = state.openSessionId !== null;
+  const viewKey = state.settingsOpen ? "settings" : chatOpen ? "chat" : state.tab;
+  const mainScrollTop = root.querySelector<HTMLElement>(".main")?.scrollTop ?? 0;
+  const prevSettings = root.querySelector(".chat.settings") !== null;
+  const settingsScrollTop = prevSettings ? root.querySelector<HTMLElement>(".chat.settings .transcript")?.scrollTop ?? 0 : 0;
   const transcriptBefore = document.getElementById("transcript");
-  const sameChat = transcriptBefore !== null && transcriptBefore.dataset["session"] === (state.openSessionId ?? "");
+  const sameChat = transcriptBefore !== null && chatOpen && !state.settingsOpen && transcriptBefore.dataset["session"] === state.openSessionId;
   const scrollTopBefore = transcriptBefore?.scrollTop ?? 0;
   const restoreTop =
     pendingScrollRestore !== null && pendingScrollRestore.id === state.openSessionId ? pendingScrollRestore.top : null;
   const followBottom = transcriptBefore === null || !sameChat || stickToBottom;
 
-  const chatOpen = state.openSessionId !== null;
   const view = state.settingsOpen
     ? settingsHtml()
     : chatOpen
@@ -395,13 +401,22 @@ function render(): void {
       }
     }
   }
-  const transcriptAfter = document.getElementById("transcript");
-  if (transcriptAfter !== null) {
-    if (restoreTop !== null) transcriptAfter.scrollTop = restoreTop;
-    else if (followBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
-    else if (sameChat) transcriptAfter.scrollTop = scrollTopBefore;
+  const mainAfter = root.querySelector<HTMLElement>(".main");
+  if (mainAfter !== null && viewKey === lastRenderedView && (viewKey === "casual" || viewKey === "projects")) {
+    mainAfter.scrollTop = mainScrollTop;
+  }
+  lastRenderedView = viewKey;
+  if (state.settingsOpen && prevSettings) {
+    const settingsTranscript = root.querySelector<HTMLElement>(".chat.settings .transcript");
+    if (settingsTranscript !== null) settingsTranscript.scrollTop = settingsScrollTop;
   }
   if (chatOpen && !state.settingsOpen) {
+    const transcriptAfter = document.getElementById("transcript");
+    if (transcriptAfter !== null) {
+      if (restoreTop !== null) transcriptAfter.scrollTop = restoreTop;
+      else if (followBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
+      else if (sameChat) transcriptAfter.scrollTop = scrollTopBefore;
+    }
     const transcript = document.getElementById("transcript");
     const area = document.querySelector<HTMLElement>(".composer-area");
     lastTranscriptHtml = transcript?.innerHTML ?? "";
@@ -474,6 +489,15 @@ async function refreshSessions(): Promise<void> {
     updateChat();
   } catch {
     // Gateway or daemon briefly unavailable; cached lists and the next event cover it.
+  }
+}
+
+async function refreshSettings(): Promise<void> {
+  try {
+    const result = await api<{ autoArchiveDays: number }>("/api/settings");
+    state.autoArchiveDays = result.autoArchiveDays;
+  } catch {
+    // Keep the last known value; auto-archive defaults to off.
   }
 }
 
@@ -654,6 +678,7 @@ async function openChat(id: string, animate = true): Promise<void> {
   const savedScroll = readSavedScroll(id);
   const update = (): void => {
     state.openSessionId = id;
+    state.selecting = null;
     stickToBottom = savedScroll === null || savedScroll.stick;
     pendingScrollRestore = savedScroll !== null && !savedScroll.stick ? { id, top: savedScroll.top } : null;
     saveLocation();
@@ -1095,6 +1120,7 @@ root.addEventListener("click", (event) => {
       state.tab = next;
       state.settingsOpen = false;
       state.openSessionId = null;
+      state.selecting = null;
       state.files.open = false;
       saveLocation();
       render();
@@ -1103,6 +1129,52 @@ root.addEventListener("click", (event) => {
     else update();
   } else if (action === "open-session") {
     void openChat(id);
+  } else if (action === "start-select") {
+    const scope = target.dataset["scope"] ?? "casual";
+    if (scope !== "casual" && state.collapsed[scope] === true) {
+      state.collapsed[scope] = false;
+      localStorage.setItem("tau.collapsed", JSON.stringify(state.collapsed));
+    }
+    state.selecting = { scope, ids: [] };
+    render();
+  } else if (action === "toggle-select") {
+    if (state.selecting === null) return;
+    const ids = state.selecting.ids;
+    state.selecting = {
+      scope: state.selecting.scope,
+      ids: ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id],
+    };
+    render();
+  } else if (action === "select-all") {
+    if (state.selecting === null) return;
+    const scope = target.dataset["scope"] ?? state.selecting.scope;
+    const visibleIds = sessionsInScope(scope).map((session) => session.id);
+    const allSelected = visibleIds.length > 0 && visibleIds.every((item) => state.selecting?.ids.includes(item) === true);
+    state.selecting = { scope, ids: allSelected ? [] : visibleIds };
+    render();
+  } else if (action === "cancel-select") {
+    state.selecting = null;
+    render();
+  } else if (action === "bulk-archive" || action === "bulk-delete") {
+    if (state.selecting === null) return;
+    const ids = state.selecting.ids;
+    if (ids.length === 0) return;
+    if (action === "bulk-delete" && !confirm(`Delete ${ids.length} session${ids.length === 1 ? "" : "s"}?`)) return;
+    const request = (sessionId: string): Promise<unknown> =>
+      action === "bulk-archive"
+        ? api(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "PATCH", body: JSON.stringify({ archived: true }) })
+        : api(`/api/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+    void Promise.all(ids.map(request))
+      .then(async () => {
+        if (action === "bulk-delete") ids.forEach(dropCachedMessages);
+        state.selecting = null;
+        await refreshSessions();
+        render();
+      })
+      .catch((error: unknown) => {
+        state.notice = errorMessage(error);
+        render();
+      });
   } else if (action === "new-casual") {
     void api<{ session: SessionInfo }>("/api/sessions", { method: "POST", body: JSON.stringify({}) })
       .then(async (result) => {
@@ -1140,6 +1212,26 @@ root.addEventListener("click", (event) => {
       await refreshSessions();
       render();
     });
+  } else if (action === "restore-session") {
+    void api(`/api/sessions/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify({ archived: false }) })
+      .then(async () => {
+        await refreshSessions();
+        render();
+      })
+      .catch((error: unknown) => {
+        state.notice = errorMessage(error);
+        render();
+      });
+  } else if (action === "archive-old") {
+    void api("/api/sessions/archive", { method: "POST", body: JSON.stringify({ olderThanDays: 30 }) })
+      .then(async () => {
+        await refreshSessions();
+        render();
+      })
+      .catch((error: unknown) => {
+        state.notice = errorMessage(error);
+        render();
+      });
   } else if (action === "add-project") {
     state.addingProject = true;
     state.projectError = "";
@@ -1617,7 +1709,7 @@ async function endPull(endEvent: TouchEvent): Promise<void> {
     pullBusy = true;
     showPullHint(44, "Refreshing…");
     try {
-      await Promise.all([refreshProjects(), refreshSessions(), checkForUpdate()]);
+      await Promise.all([refreshProjects(), refreshSessions(), refreshSettings(), checkForUpdate()]);
       render();
     } finally {
       pullBusy = false;
@@ -1660,6 +1752,21 @@ root.addEventListener("change", (event) => {
   } else if (target.id === "default-thinking-select") {
     if (target.value === "") localStorage.removeItem("tau.defaultThinking");
     else localStorage.setItem("tau.defaultThinking", target.value);
+  } else if (target.id === "auto-archive-select") {
+    const autoArchiveDays = Number(target.value);
+    void api<{ autoArchiveDays: number }>("/api/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ autoArchiveDays }),
+    })
+      .then(async (result) => {
+        state.autoArchiveDays = result.autoArchiveDays;
+        await refreshSessions();
+        render();
+      })
+      .catch((error: unknown) => {
+        state.notice = errorMessage(error);
+        render();
+      });
   }
 });
 
@@ -1720,7 +1827,7 @@ async function boot(): Promise<void> {
   state.projects = readCache<Project[]>("tau.cache.projects") ?? [];
   state.sessions = readCache<SessionInfo[]>("tau.cache.sessions") ?? [];
   render();
-  await Promise.all([refreshProjects(), refreshSessions()]);
+  await Promise.all([refreshProjects(), refreshSessions(), refreshSettings()]);
   await checkForUpdate();
   const savedId = location?.sessionId ?? null;
   if (savedId !== null && openSession(savedId) !== undefined) {

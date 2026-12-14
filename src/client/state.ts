@@ -25,6 +25,7 @@ export interface SessionInfo {
   cwd: string;
   title: string;
   updatedAt: number;
+  archivedAt?: number;
   isStreaming?: boolean;
 }
 
@@ -123,6 +124,8 @@ export const state = {
   connected: true,
   settingsOpen: false,
   search: "",
+  autoArchiveDays: 0,
+  selecting: null as { scope: string; ids: string[] } | null,
   commands: [] as CommandInfo[],
   commandsFor: null as string | null,
   slashOpen: false,

@@ -44,5 +44,6 @@ Restart the gateway/UI and your agent keeps working.
 - No terminal, no git worktree UI, no plugins yet.
 - Empty sessions (never prompted) are pruned on restart.
 - Attachments: images only, up to 10 MB each, inline with tap-to-zoom.
-- Deleting a session also deletes its Pi transcript from `~/.tau/pi-sessions`.
+- Deleting a session also deletes its Pi transcript from `~/.tau/pi-sessions`; archiving hides it from lists and keeps the transcript.
+- Auto-archive is off by default; set 30 or 90 days in Settings.
 - Installing as a home-screen app needs HTTPS (or iOS Add to Home Screen).

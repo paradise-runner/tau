@@ -24,3 +24,7 @@ export function projectsFile(): string {
 export function sessionsFile(): string {
   return join(dataDir(), "sessions.json");
 }
+
+export function settingsFile(): string {
+  return join(dataDir(), "settings.json");
+}
