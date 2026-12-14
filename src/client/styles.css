@@ -934,6 +934,52 @@ button {
   width: fit-content;
 }
 
+.live-chips {
+  display: contents;
+}
+
+.live-toggle {
+  width: 20px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  color: var(--faint);
+  flex: none;
+  position: relative;
+}
+
+.live-toggle::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+.live-toggle:active,
+.live-toggle:focus-visible {
+  color: var(--ink);
+}
+
+.live-process {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-height: calc(1.45em * 4 + 18px);
+  margin: 6px 0 8px;
+  padding: 8px 10px;
+  background: var(--code-bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.live-process span {
+  flex: none;
+}
+
 .activity .activity-row {
   margin: 0;
 }
@@ -966,6 +1012,22 @@ summary.activity-row::-webkit-details-marker {
 .sq.bad {
   color: var(--red);
   border-color: color-mix(in srgb, var(--red) 45%, transparent);
+}
+
+.sq.live {
+  animation: live-pulse 1.3s ease-in-out infinite;
+}
+
+@keyframes live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.94);
+  }
 }
 
 .activity-body {
@@ -1522,6 +1584,10 @@ summary.activity-row::-webkit-details-marker {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .sq.live {
+    animation: none;
+  }
+
   .work-spinner {
     animation-duration: 2s;
   }

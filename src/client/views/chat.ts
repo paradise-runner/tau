@@ -25,51 +25,76 @@ export function toolIcon(name: string): string {
   return TOOL_ICONS[name] ?? "terminal";
 }
 
-function toolOutcomes(): Map<string, boolean> {
-  const outcomes = new Map<string, boolean>();
-  for (const message of state.messages) {
-    if (message.role === "toolResult" && message.toolCallId !== undefined) {
-      outcomes.set(message.toolCallId, message.isError === true);
-    }
-  }
-  return outcomes;
+export function liveProcessText(): string {
+  const lines: string[] = [];
+  if (state.live.tool !== "") lines.push(`Running ${state.live.tool}`);
+  else if (state.live.status.startsWith("Retrying")) lines.push(state.live.status);
+  const thinkingLines = state.live.thinking
+    .split("\n")
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim() !== "");
+  if (thinkingLines.length > 0) lines.push(...thinkingLines.slice(-4));
+  return lines.join("\n");
 }
 
-function renderActivity(blocks: Block[], outcomes: Map<string, boolean>): string {
+function toolErrors(): Map<string, string> {
+  const errors = new Map<string, string>();
+  for (const message of state.messages) {
+    if (message.role === "toolResult" && message.isError === true && message.toolCallId !== undefined) {
+      errors.set(message.toolCallId, blocksText(message.blocks));
+    }
+  }
+  return errors;
+}
+
+function renderActivity(blocks: Block[], errors: Map<string, string>, liveHost = ""): string {
   const pref = getThinkingPref();
   const chips = blocks.flatMap((block) => {
     if (block.type === "thinking") {
       return [`<span class="sq think" title="Thinking" aria-label="Thinking">${icon("bulb", "xs")}</span>`];
     }
     if (block.type !== "toolCall" || block.name === "ask_user") return [];
-    const bad = block.id !== undefined && outcomes.get(block.id) === true;
+    const bad = block.id !== undefined && errors.has(block.id);
     const label = bad ? `${block.name} failed` : block.name;
     const title = block.args === "" ? label : `${label} ${block.args}`;
     return [`<span class="sq ${bad ? "bad" : ""}" title="${esc(title)}" aria-label="${esc(label)}">${icon(toolIcon(block.name), "xs")}</span>`];
   });
-  if (chips.length === 0) return "";
-  const row = `<div class="activity-row">${chips.join("")}</div>`;
+  if (chips.length === 0 && liveHost === "") return "";
+  const row = `<div class="activity-row">${chips.join("")}${liveHost}</div>`;
   const details = blocks
     .filter((block) => block.type === "toolCall" ? block.name !== "ask_user" : block.type === "thinking" && pref !== "hidden")
     .map((block) => {
       if (block.type === "thinking") return `<pre>${esc(block.text)}</pre>`;
       if (block.type === "toolCall") {
-        return `<div class="activity-line"><span class="mono">${esc(block.name)}</span><span class="mono args">${esc(block.args)}</span></div>`;
+        const line = `<div class="activity-line"><span class="mono">${esc(block.name)}</span><span class="mono args">${esc(block.args)}</span></div>`;
+        const error = block.id === undefined ? undefined : errors.get(block.id);
+        return error === undefined ? line : `${line}<pre>${esc(error)}</pre>`;
       }
       return "";
     })
     .join("");
   if (details === "") return row;
-  return `<details class="activity" ${pref === "expanded" ? "open" : ""}><summary class="activity-row">${chips.join("")}</summary><div class="activity-body">${details}</div></details>`;
+  return `<details class="activity" ${pref === "expanded" ? "open" : ""}><summary class="activity-row">${chips.join("")}${liveHost}</summary><div class="activity-body">${details}</div></details>`;
 }
 
-export function renderBlocks(blocks: Block[], outcomes = new Map<string, boolean>()): string {
+function endsWithActivity(blocks: Block[]): boolean {
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const block = blocks[index]!;
+    if (block.type === "text") return false;
+    if (block.type === "image") return block.data === undefined || block.mimeType === undefined;
+    if (block.type === "toolCall" && block.name === "ask_user") continue;
+    return true;
+  }
+  return false;
+}
+
+export function renderBlocks(blocks: Block[], errors = new Map<string, string>(), liveHost = ""): string {
   let html = "";
   let activity: Block[] = [];
   let images: { data: string; mimeType: string }[] = [];
-  const flushActivity = (): void => {
+  const flushActivity = (liveHost = ""): void => {
     if (activity.length === 0) return;
-    html += renderActivity(activity, outcomes);
+    html += renderActivity(activity, errors, liveHost);
     activity = [];
   };
   const flushImages = (): void => {
@@ -77,11 +102,13 @@ export function renderBlocks(blocks: Block[], outcomes = new Map<string, boolean
     html += `<div class="img-row">${images.map((image) => `<button class="thumb"><img src="data:${image.mimeType};base64,${image.data}" alt="Image" /></button>`).join("")}</div>`;
     images = [];
   };
+  let tailActivity = false;
   for (const block of blocks) {
     if (block.type === "text") {
       flushActivity();
       flushImages();
       html += `<div class="md">${renderMarkdown(block.text)}</div>`;
+      tailActivity = false;
     } else if (block.type === "image") {
       flushActivity();
       if (block.data !== undefined && block.mimeType !== undefined) {
@@ -90,13 +117,15 @@ export function renderBlocks(blocks: Block[], outcomes = new Map<string, boolean
         flushImages();
         html += `<div class="activity-row"><span class="sq" title="Image" aria-label="Image">${icon("image", "xs")}</span></div>`;
       }
+      tailActivity = false;
     } else {
       flushImages();
       if (block.type === "toolCall" && block.name === "ask_user") continue;
       activity.push(block);
+      tailActivity = true;
     }
   }
-  flushActivity();
+  flushActivity(tailActivity && liveHost !== "" ? liveHost : "");
   flushImages();
   return html;
 }
@@ -174,14 +203,15 @@ export function renderMessage(message: Message, index: number, answered: Set<str
 export function renderAssistantGroup(
   entries: { message: Message; index: number }[],
   answered: Set<string>,
-  outcomes = toolOutcomes(),
+  errors = toolErrors(),
+  live = false,
 ): string {
   let html = "";
   let blocks: Block[] = [];
   const copyIndices: number[] = [];
-  const flush = (): void => {
+  const flush = (liveHost = ""): void => {
     if (blocks.length === 0) return;
-    html += renderBlocks(blocks, outcomes);
+    html += renderBlocks(blocks, errors, liveHost);
     blocks = [];
   };
   for (const { message, index } of entries) {
@@ -200,21 +230,49 @@ export function renderAssistantGroup(
         continue;
       }
       blocks.push(...message.blocks.filter((block) => block.type === "image" && block.data !== undefined));
-      if (message.isError === true) {
-        flush();
-        html += `<div class="notice">${esc(blocksText(message.blocks))}</div>`;
-      }
     } else {
       blocks.push(...message.blocks);
     }
   }
-  flush();
-  const copy = copyIndices.length === 0
+  const retrying = state.live.status.startsWith("Retrying");
+  const showActivity = state.streaming && (state.live.thinking !== "" || state.live.tool !== "");
+  const showProcess = state.streaming && (retrying || showActivity);
+  const showText = state.streaming && state.live.text !== "";
+  const showLive = retrying || showActivity || showText;
+  const attachChips = live && endsWithActivity(blocks);
+  const liveChips = [
+    state.live.thinking === "" ? "" : `<span class="sq think live" title="Thinking" aria-label="Thinking">${icon("bulb", "xs")}</span>`,
+    state.live.tool === "" ? "" : `<span class="sq live" title="${esc(state.live.tool)}" aria-label="${esc(state.live.tool)}">${icon(toolIcon(state.live.tool), "xs")}</span>`,
+  ].join("");
+  const processText = liveProcessText();
+  const processVisible = live && state.liveOpen && showProcess && processText !== "";
+  const toggle = `<button class="live-toggle" id="live-toggle" data-action="toggle-live" aria-label="${state.liveOpen ? "Hide active process" : "Show active process"}" aria-expanded="${state.liveOpen && showProcess}"${live && showProcess ? "" : " hidden"}>${icon(state.liveOpen && showProcess ? "chevronDown" : "chevronRight", "xs")}</button>`;
+  const inlineChips = attachChips
+    ? `<span class="live-chips" id="live-activity"${live && showActivity && liveChips !== "" ? "" : " hidden"}>${live && showActivity ? liveChips : ""}</span>${live ? toggle : ""}`
+    : "";
+  flush(attachChips ? inlineChips : "");
+  const standalone = live && entries.length === 0;
+  const activityRow = live && !attachChips
+    ? `<div class="activity-row" id="live-activity-row"${showActivity || showProcess ? "" : " hidden"}><span class="live-chips" id="live-activity"${showActivity && liveChips !== "" ? "" : " hidden"}>${showActivity ? liveChips : ""}</span>${toggle}</div>`
+    : "";
+  const liveTextVisible = live && showText && state.live.text !== "";
+  const slotVisible = attachChips ? liveTextVisible || processVisible : showActivity || liveTextVisible || processVisible;
+  const liveSlot = live
+    ? `<div class="live-slot" id="live-slot"${slotVisible ? "" : " hidden"}>
+        ${activityRow}
+        <pre class="live-process" id="live-process"${processVisible ? "" : " hidden"}><span id="live-process-text">${processVisible ? esc(processText) : ""}</span></pre>
+        <div class="live-text" id="live-text"${liveTextVisible ? "" : " hidden"}>${live ? esc(state.live.text) : ""}</div>
+      </div>`
+    : "";
+  const status = live
+    ? `<span class="live-status" id="live-status"${retrying ? "" : " hidden"}>${retrying ? esc(state.live.status) : ""}</span>`
+    : "";
+  const copy = copyIndices.length === 0 || (live && state.streaming)
     ? ""
     : `<div class="footrow"><button class="textbtn" data-action="copy-message" data-indices="${copyIndices.join(",")}">${icon("copy", "xs")}Copy</button></div>`;
-  return `<div class="assistant">
-    <div class="assistant-head"><div class="who"><span class="tau-mark">τ</span><span class="micro">Tau</span></div></div>
-    ${html}${copy}
+  return `<div class="assistant"${standalone ? ` id="live-msg"${live && showLive ? "" : " hidden"}` : ""}>
+    <div class="assistant-head"><div class="who"><span class="tau-mark">τ</span><span class="micro">Tau</span></div>${status}</div>
+    ${html}${liveSlot}${copy}
   </div>`;
 }
 
@@ -253,23 +311,23 @@ export function chatHtml(): string {
   const last = state.messages[state.messages.length - 1];
   const messages = hasLive && last?.role === "assistant" ? state.messages.slice(0, -1) : state.messages;
   const answered = answeredAskIds();
-  const outcomes = toolOutcomes();
+  const errors = toolErrors();
   let transcriptHtml = "";
   let group: { message: Message; index: number }[] = [];
-  const flushGroup = (): void => {
-    if (group.length === 0) return;
-    transcriptHtml += renderAssistantGroup(group, answered, outcomes);
+  const flushGroup = (live: boolean): void => {
+    if (group.length === 0 && !live) return;
+    transcriptHtml += renderAssistantGroup(group, answered, errors, live);
     group = [];
   };
   messages.forEach((message, index) => {
     if (message.role === "user") {
-      flushGroup();
+      flushGroup(false);
       transcriptHtml += renderMessage(message, index, answered);
     } else {
       group.push({ message, index });
     }
   });
-  flushGroup();
+  flushGroup(true);
   const filesButton = session.kind === "project" ? `<button class="chip" data-action="open-files">${icon("folder", "xs")}Files</button>` : "";
   const modelName = state.chatState.model?.name ?? "Default model";
   const thinking = state.chatState.thinkingLevel === "" ? "" : state.chatState.thinkingLevel;
@@ -318,14 +376,6 @@ export function chatHtml(): string {
     </header>
     <div class="transcript" id="transcript" data-session="${esc(state.openSessionId ?? "")}">
       ${transcriptHtml}
-      <div class="assistant" id="live-msg" hidden>
-        <div class="assistant-head">
-          <div class="who"><span class="tau-mark">τ</span><span class="micro">Tau</span></div>
-          <span class="live-status" id="live-status"></span>
-        </div>
-        <div class="activity-row" id="live-activity" hidden></div>
-        <div class="live-text" id="live-text"></div>
-      </div>
       ${state.notice === "" ? "" : `<div class="notice">${esc(state.notice)}</div>`}
     </div>
     ${previewHtml()}

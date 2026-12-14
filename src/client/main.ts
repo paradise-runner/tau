@@ -28,7 +28,7 @@ import {
   type Project,
   type SessionInfo,
 } from "./state.ts";
-import { chatHtml, filteredCommands, findAsk, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
+import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
 import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
 import { casualTabHtml, projectsTabHtml } from "./views/list.ts";
 import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
@@ -90,6 +90,7 @@ function dropCachedMessages(id: string): void {
   localStorage.removeItem(`tau.cache.messages.${id}`);
   localStorage.removeItem(`tau.cache.cost.${id}`);
   localStorage.removeItem(`tau.preview.${id}`);
+  localStorage.removeItem(`tau.scroll.${id}`);
   const index = readCache<string[]>(MESSAGE_CACHE_INDEX) ?? [];
   writeCache(MESSAGE_CACHE_INDEX, index.filter((item) => item !== id));
 }
@@ -102,11 +103,17 @@ interface SavedPreview {
   y: number | null;
 }
 
+interface SavedScroll {
+  top: number;
+  stick: boolean;
+}
+
 function savePreview(): void {
   const id = state.openSessionId;
   if (id === null) return;
   if (state.preview.path === null) {
     localStorage.removeItem(`tau.preview.${id}`);
+  localStorage.removeItem(`tau.scroll.${id}`);
     return;
   }
   writeCache(`tau.preview.${id}`, {
@@ -137,6 +144,7 @@ function errorMessage(error: unknown): string {
 }
 
 function saveLocation(): void {
+  saveScrollNow();
   writeCache("tau.location", { tab: state.tab, sessionId: state.openSessionId });
 }
 
@@ -205,6 +213,35 @@ function positionPreview(): void {
 
 let lastTranscriptHtml = "";
 let lastComposerChromeHtml = "";
+let stickToBottom = true;
+let jumpScrollActive = false;
+let pendingScrollRestore: { id: string; top: number } | null = null;
+let scrollSaveTimer: number | null = null;
+
+function readSavedScroll(id: string): SavedScroll | null {
+  const saved = readCache<Partial<SavedScroll>>(`tau.scroll.${id}`);
+  if (saved === null || typeof saved.top !== "number" || !Number.isFinite(saved.top)) return null;
+  return { top: Math.max(0, saved.top), stick: saved.stick !== false };
+}
+
+function saveScrollNow(): void {
+  if (scrollSaveTimer !== null) {
+    clearTimeout(scrollSaveTimer);
+    scrollSaveTimer = null;
+  }
+  const transcript = document.getElementById("transcript");
+  const id = transcript?.dataset["session"];
+  if (transcript === null || id === undefined || id === "") return;
+  writeCache(`tau.scroll.${id}`, { top: transcript.scrollTop, stick: stickToBottom } satisfies SavedScroll);
+}
+
+function scheduleScrollSave(): void {
+  if (scrollSaveTimer !== null) return;
+  scrollSaveTimer = window.setTimeout(() => {
+    scrollSaveTimer = null;
+    saveScrollNow();
+  }, 150);
+}
 
 function composerChromeHtml(area: HTMLElement): string {
   return [...area.children]
@@ -262,9 +299,12 @@ function patchChat(): boolean {
   const nextTranscriptHtml = nextTranscript.innerHTML;
   if (nextTranscriptHtml !== lastTranscriptHtml) {
     const scrollTop = liveTranscript.scrollTop;
-    const nearBottom = liveTranscript.scrollHeight - liveTranscript.scrollTop - liveTranscript.clientHeight < 140;
     liveTranscript.innerHTML = nextTranscriptHtml;
-    liveTranscript.scrollTop = nearBottom ? liveTranscript.scrollHeight : scrollTop;
+    if (pendingScrollRestore !== null && pendingScrollRestore.id === state.openSessionId) {
+      liveTranscript.scrollTop = pendingScrollRestore.top;
+    } else {
+      liveTranscript.scrollTop = stickToBottom ? liveTranscript.scrollHeight : scrollTop;
+    }
     lastTranscriptHtml = nextTranscriptHtml;
   }
 
@@ -321,9 +361,9 @@ function render(): void {
   const transcriptBefore = document.getElementById("transcript");
   const sameChat = transcriptBefore !== null && transcriptBefore.dataset["session"] === (state.openSessionId ?? "");
   const scrollTopBefore = transcriptBefore?.scrollTop ?? 0;
-  const nearBottom =
-    transcriptBefore === null ||
-    transcriptBefore.scrollHeight - transcriptBefore.scrollTop - transcriptBefore.clientHeight < 140;
+  const restoreTop =
+    pendingScrollRestore !== null && pendingScrollRestore.id === state.openSessionId ? pendingScrollRestore.top : null;
+  const followBottom = transcriptBefore === null || !sameChat || stickToBottom;
 
   const chatOpen = state.openSessionId !== null;
   const view = state.settingsOpen
@@ -357,7 +397,8 @@ function render(): void {
   }
   const transcriptAfter = document.getElementById("transcript");
   if (transcriptAfter !== null) {
-    if (nearBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
+    if (restoreTop !== null) transcriptAfter.scrollTop = restoreTop;
+    else if (followBottom) transcriptAfter.scrollTop = transcriptAfter.scrollHeight;
     else if (sameChat) transcriptAfter.scrollTop = scrollTopBefore;
   }
   if (chatOpen && !state.settingsOpen) {
@@ -462,12 +503,15 @@ async function refreshCommands(id: string): Promise<void> {
   }
 }
 
+let messagesRequestId = 0;
+
 async function refreshMessages(): Promise<void> {
   const id = state.openSessionId;
   if (id === null) return;
+  const requestId = ++messagesRequestId;
   try {
     const result = await api<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages`);
-    if (state.openSessionId !== id) return;
+    if (state.openSessionId !== id || requestId !== messagesRequestId) return;
     state.messages = result.messages;
     state.streaming = result.isStreaming;
     state.sessionCost = typeof result.cost === "number" ? result.cost : 0;
@@ -511,38 +555,69 @@ function scheduleLiveDom(): void {
 
 /** Update the streaming bubble in place; called per delta so the transcript DOM is not rebuilt. */
 function updateLiveDom(): void {
-  const bubble = document.getElementById("live-msg");
-  if (bubble === null) return;
+  const slot = document.getElementById("live-slot");
+  if (slot === null) return;
   const retrying = state.live.status.startsWith("Retrying");
-  const show = state.streaming && (retrying || state.live.thinking !== "" || state.live.tool !== "" || state.live.text !== "");
-  bubble.hidden = !show;
-  if (!show) return;
+  const showActivity = state.streaming && (state.live.thinking !== "" || state.live.tool !== "");
+  const showProcess = state.streaming && (retrying || showActivity);
+  const showText = state.streaming && state.live.text !== "";
+  const show = state.streaming && (retrying || showActivity || showText);
+  const standalone = document.getElementById("live-msg");
+  if (standalone !== null) standalone.hidden = !show;
   const transcript = document.getElementById("transcript");
-  const stick = transcript !== null && transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight < 160;
   const status = document.getElementById("live-status");
   if (status !== null) {
     const statusText = retrying ? state.live.status : "";
     if (status.textContent !== statusText) status.textContent = statusText;
     status.hidden = statusText === "";
   }
+  const activityRow = document.getElementById("live-activity-row");
+  if (activityRow !== null) activityRow.hidden = !(showActivity || showProcess);
   const activity = document.getElementById("live-activity");
   if (activity !== null) {
     const key = `${state.live.thinking === "" ? "" : "t"}|${state.live.tool}`;
     if (activity.dataset["key"] !== key) {
       activity.dataset["key"] = key;
       activity.innerHTML = [
-        state.live.thinking === "" ? "" : `<span class="sq think" title="Thinking" aria-label="Thinking">${icon("bulb", "xs")}</span>`,
-        state.live.tool === "" ? "" : `<span class="sq" title="${esc(state.live.tool)}" aria-label="${esc(state.live.tool)}">${icon(toolIcon(state.live.tool), "xs")}</span>`,
+        state.live.thinking === "" ? "" : `<span class="sq think live" title="Thinking" aria-label="Thinking">${icon("bulb", "xs")}</span>`,
+        state.live.tool === "" ? "" : `<span class="sq live" title="${esc(state.live.tool)}" aria-label="${esc(state.live.tool)}">${icon(toolIcon(state.live.tool), "xs")}</span>`,
       ].join("");
-      activity.hidden = activity.innerHTML === "";
+    }
+    activity.hidden = !showActivity || activity.innerHTML === "";
+  }
+  const processText = liveProcessText();
+  const process = document.getElementById("live-process");
+  if (process !== null) {
+    const processBody = document.getElementById("live-process-text");
+    if (processBody !== null && processBody.textContent !== processText) processBody.textContent = processText;
+    process.hidden = !state.liveOpen || !showProcess || processText === "";
+  }
+  const toggle = document.getElementById("live-toggle");
+  if (toggle !== null) {
+    toggle.hidden = !showProcess;
+    const open = state.liveOpen && showProcess;
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.setAttribute("aria-label", open ? "Hide active process" : "Show active process");
+    if (toggle.dataset["open"] !== String(open)) {
+      toggle.dataset["open"] = String(open);
+      toggle.innerHTML = icon(open ? "chevronDown" : "chevronRight", "xs");
     }
   }
   const text = document.getElementById("live-text");
   if (text !== null) {
-    text.hidden = state.live.text === "";
+    text.hidden = !showText;
     if (state.live.text !== "" && text.textContent !== state.live.text) text.textContent = state.live.text;
   }
-  if (stick && transcript !== null) transcript.scrollTop = transcript.scrollHeight;
+  const processVisible = state.liveOpen && showProcess && processText !== "";
+  slot.hidden = attachChips(slot)
+    ? !(processVisible || (showText && text !== null && !text.hidden))
+    : !(showActivity || processVisible || (showText && text !== null && !text.hidden));
+  if (stickToBottom && transcript !== null) transcript.scrollTop = transcript.scrollHeight;
+}
+
+function attachChips(slot: HTMLElement): boolean {
+  const activity = document.getElementById("live-activity");
+  return activity !== null && !slot.contains(activity);
 }
 
 async function refreshChatState(): Promise<void> {
@@ -576,14 +651,18 @@ function withViewTransition(kind: "push" | "pop" | "fade" | "theme", update: () 
 }
 
 async function openChat(id: string, animate = true): Promise<void> {
+  const savedScroll = readSavedScroll(id);
   const update = (): void => {
     state.openSessionId = id;
+    stickToBottom = savedScroll === null || savedScroll.stick;
+    pendingScrollRestore = savedScroll !== null && !savedScroll.stick ? { id, top: savedScroll.top } : null;
     saveLocation();
     state.messages = readCache<Message[]>(`tau.cache.messages.${id}`) ?? [];
     state.streaming = false;
     state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
     state.contextUsage = null;
     state.live = { text: "", thinking: "", status: "", tool: "" };
+    state.liveOpen = false;
     state.notice = "";
     state.renaming = null;
     state.queue = { steering: [], followUp: [] };
@@ -620,6 +699,15 @@ async function openChat(id: string, animate = true): Promise<void> {
   if (animate) await withViewTransition("push", update);
   else update();
   await Promise.all([refreshMessages(), refreshChatState(), refreshCommands(id)]);
+  if (state.openSessionId === id && pendingScrollRestore !== null && pendingScrollRestore.id === id) {
+    const transcript = document.getElementById("transcript");
+    if (transcript !== null) {
+      transcript.scrollTop = pendingScrollRestore.top;
+      stickToBottom = transcript.scrollHeight - transcript.scrollTop - transcript.clientHeight <= 4;
+      updateJumpButton();
+    }
+    pendingScrollRestore = null;
+  }
   if (state.openSessionId === id && state.preview.path !== null) void refreshPreview();
 }
 
@@ -698,6 +786,7 @@ async function sendPrompt(): Promise<void> {
   }
   const composer = document.getElementById("composer") as HTMLTextAreaElement | null;
   if (composer !== null && composer.value !== "") composer.value = "";
+  stickToBottom = true;
   updateChat();
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
@@ -833,6 +922,7 @@ function handleSocketMessage(raw: string): void {
     case "agent_start":
       state.streaming = true;
       state.live = { text: "", thinking: "", status: "Working", tool: "" };
+      state.liveOpen = false;
       state.notice = "";
       updateChat();
       break;
@@ -1198,8 +1288,18 @@ root.addEventListener("click", (event) => {
         }, 900);
       });
     }
+  } else if (action === "toggle-live") {
+    event.preventDefault();
+    state.liveOpen = !state.liveOpen;
+    updateLiveDom();
   } else if (action === "jump-bottom") {
     const transcript = document.getElementById("transcript");
+    stickToBottom = true;
+    jumpScrollActive = true;
+    window.setTimeout(() => {
+      jumpScrollActive = false;
+      saveScrollNow();
+    }, 450);
     transcript?.scrollTo({ top: transcript.scrollHeight, behavior: "smooth" });
   } else if (action === "start-rename") {
     const session = openSession(state.openSessionId);
@@ -1422,11 +1522,25 @@ root.addEventListener("input", (event) => {
   }
 });
 
-root.addEventListener("scroll", updateJumpButton, true);
+root.addEventListener(
+  "scroll",
+  (event) => {
+    updateJumpButton();
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.id !== "transcript") return;
+    scheduleScrollSave();
+    if (jumpScrollActive) return;
+    const nearBottom = target.scrollHeight - target.scrollTop - target.clientHeight <= 4;
+    stickToBottom = nearBottom;
+  },
+  true,
+);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") void checkForUpdate();
+  else saveScrollNow();
 });
+window.addEventListener("pagehide", saveScrollNow);
 
 // Pull-to-refresh on list pages (not chat/settings, where there is no list to reload)
 const PULL_THRESHOLD = 60;
