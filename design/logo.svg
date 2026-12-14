@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="tau">
+  <style>
+    .tile { fill: #191714; }
+    .glyph { stroke: #f2eee7; }
+    .dot { fill: #e08a5f; }
+    @media (prefers-color-scheme: dark) {
+      .tile { fill: #ece7dd; }
+      .glyph { stroke: #161513; }
+      .dot { fill: #e08a5f; }
+    }
+  </style>
+  <rect class="tile" width="64" height="64" rx="15"/>
+  <g class="glyph" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M17.5 22.5H46.5" stroke-width="8.5"/>
+    <path d="M31.5 22.5V36.5C31.5 43 35.5 45.5 41 45.5C43.8 45.5 46 44.6 47.5 43.2" stroke-width="8.5"/>
+  </g>
+  <circle class="dot" cx="49" cy="28.5" r="3.4"/>
+</svg>

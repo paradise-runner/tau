@@ -1,0 +1,583 @@
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  createAgentSession,
+  getAgentDir,
+  ModelRuntime,
+  SessionManager,
+  SettingsManager,
+} from "@earendil-works/pi-coding-agent";
+import Fastify from "fastify";
+import { WebSocketServer, type WebSocket } from "ws";
+import { createAskUserTool } from "./askUserTool.ts";
+import { hostAllowed, originAllowed } from "./auth.ts";
+import { casualDir, piSessionDir, sessionsFile } from "./paths.ts";
+import { readJson, writeJson } from "./store.ts";
+import type { AgentSession } from "@earendil-works/pi-coding-agent";
+
+const ALL_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+
+export interface SessionRecord {
+  id: string;
+  kind: "casual" | "project";
+  projectId: string | null;
+  cwd: string;
+  file: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ClientBlock =
+  | { type: "text"; text: string }
+  | { type: "thinking"; text: string }
+  | { type: "toolCall"; id?: string; name: string; args: string }
+  | { type: "image"; data?: string; mimeType?: string };
+
+export interface ClientMessage {
+  role: "user" | "assistant" | "toolResult" | "other";
+  blocks: ClientBlock[];
+  toolName?: string;
+  toolCallId?: string;
+  details?: unknown;
+  isError?: boolean;
+  errorMessage?: string;
+  stopReason?: string;
+  timestamp?: number;
+}
+
+interface LiveSession {
+  session: AgentSession;
+  unsubscribe: () => void;
+}
+
+const port = Number(process.env["TAU_DAEMON_PORT"] ?? 8605);
+const app = Fastify({ logger: { level: "warn" }, bodyLimit: 16 * 1024 * 1024 });
+const sockets = new Set<WebSocket>();
+const live = new Map<string, LiveSession>();
+const opening = new Map<string, Promise<AgentSession>>();
+let records: SessionRecord[] = [];
+let saveChain: Promise<void> = Promise.resolve();
+
+function broadcast(message: unknown): void {
+  const data = JSON.stringify(message);
+  for (const socket of sockets) {
+    if (socket.readyState === 1) socket.send(data);
+  }
+}
+
+function save(): Promise<void> {
+  saveChain = saveChain
+    .then(() => writeJson(sessionsFile(), records))
+    .catch((error: unknown) => {
+      console.error("tau daemon: failed to save sessions", error);
+    });
+  return saveChain;
+}
+
+function findRecord(id: string): SessionRecord | undefined {
+  return records.find((record) => record.id === id);
+}
+
+async function ensureSession(record: SessionRecord): Promise<AgentSession> {
+  const existing = live.get(record.id);
+  if (existing !== undefined) return existing.session;
+  const pending = opening.get(record.id);
+  if (pending !== undefined) return pending;
+  const promise = (async () => {
+    const sessionManager = SessionManager.open(record.file, piSessionDir());
+    const { session } = await createAgentSession({
+      cwd: record.cwd,
+      sessionManager,
+      modelRuntime,
+      customTools: [createAskUserTool()],
+    });
+    const unsubscribe = session.subscribe((event) => {
+      broadcast({ type: "session_event", sessionId: record.id, event });
+      if (event.type === "session_info_changed" && typeof event.name === "string" && event.name !== "") {
+        record.title = event.name;
+        void save().then(() => broadcast({ type: "sessions_changed" }));
+      }
+    });
+    live.set(record.id, { session, unsubscribe });
+    return session;
+  })();
+  opening.set(record.id, promise);
+  try {
+    return await promise;
+  } finally {
+    opening.delete(record.id);
+  }
+}
+
+app.addHook("onRequest", async (request, reply) => {
+  const hostHeader = request.headers.host;
+  if (!hostAllowed(hostHeader) || !originAllowed(request.headers.origin, hostHeader)) {
+    return reply.code(403).send({ error: "Forbidden." });
+  }
+});
+
+function projectMessage(raw: unknown): ClientMessage | undefined {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const message = raw as Record<string, unknown>;
+  const role = message["role"];
+  if (role === "system") return undefined;
+  const blocks: ClientBlock[] = [];
+  const content = message["content"];
+  if (typeof content === "string" && content !== "") {
+    blocks.push({ type: "text", text: content });
+  } else if (Array.isArray(content)) {
+    for (const block of content) {
+      if (typeof block !== "object" || block === null) continue;
+      const item = block as Record<string, unknown>;
+      if (item["type"] === "text" && typeof item["text"] === "string") {
+        blocks.push({ type: "text", text: item["text"] });
+      } else if (item["type"] === "thinking" && typeof item["thinking"] === "string") {
+        blocks.push({ type: "thinking", text: item["thinking"] });
+      } else if (item["type"] === "toolCall") {
+        const args = typeof item["arguments"] === "object" ? JSON.stringify(item["arguments"]) : "";
+        blocks.push({
+          type: "toolCall",
+          ...(typeof item["id"] === "string" ? { id: item["id"] } : {}),
+          name: String(item["name"] ?? "tool"),
+          args: args.length > 300 ? `${args.slice(0, 300)}…` : args,
+        });
+      } else if (item["type"] === "image") {
+        if (typeof item["data"] === "string" && typeof item["mimeType"] === "string") {
+          blocks.push({ type: "image", data: item["data"], mimeType: item["mimeType"] });
+        } else {
+          blocks.push({ type: "image" });
+        }
+      }
+    }
+  }
+  const projected: ClientMessage = {
+    role: role === "user" || role === "assistant" || role === "toolResult" ? role : "other",
+    blocks,
+    timestamp: typeof message["timestamp"] === "number" ? message["timestamp"] : undefined,
+  };
+  if (role === "toolResult") {
+    projected.toolName = String(message["toolName"] ?? "tool");
+    projected.isError = message["isError"] === true;
+    if (typeof message["toolCallId"] === "string") projected.toolCallId = message["toolCallId"];
+    if (projected.toolName === "ask_user" && typeof message["details"] === "object" && message["details"] !== null) {
+      const details = message["details"] as Record<string, unknown>;
+      if (typeof details["ask"] === "object" && details["ask"] !== null) projected.details = { ask: details["ask"] };
+    }
+  }
+  if (role === "assistant") {
+    if (typeof message["errorMessage"] === "string") projected.errorMessage = message["errorMessage"];
+    if (typeof message["stopReason"] === "string") projected.stopReason = message["stopReason"];
+  }
+  return projected;
+}
+
+function deriveTitle(text: string): string {
+  const line = text.trim().split("\n")[0]?.trim() ?? "";
+  const clean = line.replace(/\s+/g, " ");
+  return clean.length > 56 ? `${clean.slice(0, 56)}…` : clean || "New chat";
+}
+
+function describeModel(model: { provider: string; id: string; name?: string; reasoning?: boolean } | undefined) {
+  if (model === undefined) return null;
+  return {
+    provider: model.provider,
+    id: model.id,
+    name: model.name ?? model.id,
+    reasoning: model.reasoning === true,
+  };
+}
+
+function levelsForModel(reasoning: boolean): string[] {
+  return reasoning ? [...ALL_THINKING_LEVELS] : ["off"];
+}
+
+function diskState(record: SessionRecord) {
+  const sessionManager = SessionManager.open(record.file, piSessionDir());
+  let selected: { provider: string; id: string } | undefined;
+  let thinking: string | undefined;
+  for (const entry of sessionManager.getBranch()) {
+    if (entry.type === "model_change") selected = { provider: entry.provider, id: entry.modelId };
+    else if (entry.type === "thinking_level_change") thinking = entry.thinkingLevel;
+  }
+  let model = selected === undefined ? undefined : modelRuntime.getModel(selected.provider, selected.id);
+  let thinkingLevel = thinking;
+  if (model === undefined || thinkingLevel === undefined) {
+    const settings = SettingsManager.create(record.cwd, getAgentDir());
+    if (model === undefined) {
+      const provider = settings.getDefaultProvider();
+      const modelId = settings.getDefaultModel();
+      model = provider !== undefined && modelId !== undefined
+        ? modelRuntime.getModel(provider, modelId)
+        : undefined;
+      model ??= availableModels[0];
+    }
+    thinkingLevel ??= settings.getDefaultThinkingLevel() ?? "medium";
+  }
+  return {
+    model: describeModel(model),
+    thinkingLevel,
+    thinkingLevels: levelsForModel(model?.reasoning === true),
+  };
+}
+
+function liveState(session: AgentSession) {
+  return {
+    model: describeModel(session.model),
+    thinkingLevel: session.thinkingLevel,
+    thinkingLevels: session.getAvailableThinkingLevels(),
+  };
+}
+
+function sumCost(messages: unknown[]): number {
+  let total = 0;
+  for (const raw of messages) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const message = raw as Record<string, unknown>;
+    if (message["role"] !== "assistant") continue;
+    const usage = message["usage"];
+    if (typeof usage !== "object" || usage === null) continue;
+    const cost = (usage as Record<string, unknown>)["cost"];
+    if (typeof cost !== "object" || cost === null) continue;
+    const value = (cost as Record<string, unknown>)["total"];
+    if (typeof value === "number" && Number.isFinite(value)) total += value;
+  }
+  return total;
+}
+
+function readHistory(record: SessionRecord): { messages: ClientMessage[]; cost: number } {
+  const sessionManager = SessionManager.open(record.file, piSessionDir());
+  const raw = sessionManager.buildSessionContext().messages;
+  return {
+    cost: sumCost(raw),
+    messages: raw
+      .map((message) => projectMessage(message))
+      .filter((message): message is ClientMessage => message !== undefined),
+  };
+}
+
+interface CommandInfo {
+  name: string;
+  description: string;
+  argumentHint?: string;
+  source: "prompt" | "extension";
+}
+
+async function diskPromptTemplates(cwd: string): Promise<CommandInfo[]> {
+  const commands: CommandInfo[] = [];
+  const dirs = [join(getAgentDir(), "prompts"), join(cwd, ".pi", "prompts")];
+  for (const dir of dirs) {
+    let files: string[];
+    try {
+      files = await readdir(dir);
+    } catch {
+      continue;
+    }
+    for (const file of files) {
+      if (!file.endsWith(".md")) continue;
+      let description = "";
+      let argumentHint: string | undefined;
+      try {
+        const text = (await readFile(join(dir, file), "utf8")).slice(0, 4096);
+        const frontmatter = /^---\n([\s\S]*?)\n---/.exec(text);
+        if (frontmatter !== null) {
+          const descriptionMatch = /^description:\s*(.*)$/m.exec(frontmatter[1]);
+          if (descriptionMatch !== null) description = descriptionMatch[1].trim().replace(/^["']|["']$/g, "");
+          const hintMatch = /^argument-hint:\s*(.*)$/m.exec(frontmatter[1]);
+          if (hintMatch !== null) argumentHint = hintMatch[1].trim().replace(/^["']|["']$/g, "");
+        }
+        if (description === "") {
+          const body = frontmatter === null ? text : text.slice(frontmatter[0].length);
+          description = body.split("\n").map((line) => line.trim()).find((line) => line !== "") ?? "";
+        }
+      } catch {
+        continue;
+      }
+      commands.push({ name: file.slice(0, -3), description, ...(argumentHint === undefined ? {} : { argumentHint }), source: "prompt" });
+    }
+  }
+  return commands;
+}
+
+function liveCommands(session: AgentSession): CommandInfo[] {
+  const commands: CommandInfo[] = [];
+  const seen = new Set<string>();
+  for (const template of session.promptTemplates) {
+    if (seen.has(template.name)) continue;
+    seen.add(template.name);
+    commands.push({
+      name: template.name,
+      description: template.description ?? "",
+      ...(template.argumentHint === undefined ? {} : { argumentHint: template.argumentHint }),
+      source: "prompt",
+    });
+  }
+  try {
+    for (const command of session.extensionRunner.getRegisteredCommands()) {
+      const name = command.invocationName || command.name;
+      if (seen.has(name)) continue;
+      seen.add(name);
+      commands.push({ name, description: command.description ?? "", source: "extension" });
+    }
+  } catch {
+    // Extension runtime may not be ready; templates are still usable.
+  }
+  return commands;
+}
+
+app.get("/health", async () => ({ ok: true, sessions: records.length }));
+
+app.get("/models", async () => ({
+  models: availableModels.map((model) => describeModel(model)),
+}));
+
+app.get("/sessions", async () =>
+  [...records]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((record) => ({
+      ...record,
+      isStreaming: live.get(record.id)?.session.isStreaming ?? false,
+    })),
+);
+
+app.post("/sessions", async (request, reply) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const kind = body["kind"] === "project" ? "project" : "casual";
+  let cwd: string;
+  if (kind === "project") {
+    if (typeof body["cwd"] !== "string" || body["cwd"].trim() === "") {
+      return reply.code(400).send({ error: "cwd is required for project sessions." });
+    }
+    cwd = body["cwd"];
+  } else {
+    cwd = casualDir();
+    await mkdir(cwd, { recursive: true });
+  }
+  await mkdir(piSessionDir(), { recursive: true });
+  const sessionManager = SessionManager.create(cwd, piSessionDir());
+  const { session } = await createAgentSession({
+    cwd,
+    sessionManager,
+    modelRuntime,
+    customTools: [createAskUserTool()],
+  });
+  const id = session.sessionId;
+  const file = session.sessionFile ?? sessionManager.getSessionFile();
+  if (file === undefined) throw new Error("New Pi session has no session file.");
+  const now = Date.now();
+  const record: SessionRecord = {
+    id,
+    kind,
+    projectId: kind === "project" && typeof body["projectId"] === "string" ? body["projectId"] : null,
+    cwd,
+    file,
+    title: "New chat",
+    createdAt: now,
+    updatedAt: now,
+  };
+  records.push(record);
+  await save();
+  const unsubscribe = session.subscribe((event) => {
+    broadcast({ type: "session_event", sessionId: id, event });
+  });
+  live.set(id, { session, unsubscribe });
+  broadcast({ type: "sessions_changed" });
+  return record;
+});
+
+function contextFromUsage(usage: Record<string, unknown> | undefined, contextWindow: number) {
+  if (usage === undefined || !(contextWindow > 0)) return null;
+  const total = typeof usage["totalTokens"] === "number" && usage["totalTokens"] > 0
+    ? usage["totalTokens"]
+    : ["input", "output", "cacheRead", "cacheWrite"].reduce((sum, key) => sum + (typeof usage[key] === "number" ? usage[key] : 0), 0);
+  if (!(total > 0)) return null;
+  return { tokens: total, percent: (total / contextWindow) * 100, contextWindow };
+}
+
+function diskContextUsage(record: SessionRecord) {
+  const sessionManager = SessionManager.open(record.file, piSessionDir());
+  const raw = sessionManager.buildSessionContext().messages as unknown[];
+  let usage: Record<string, unknown> | undefined;
+  for (let index = raw.length - 1; index >= 0; index -= 1) {
+    const message = raw[index] as Record<string, unknown> | undefined;
+    if (message?.["role"] !== "assistant") continue;
+    if (message["stopReason"] === "aborted" || message["stopReason"] === "error") continue;
+    if (typeof message["usage"] === "object" && message["usage"] !== null) {
+      usage = message["usage"] as Record<string, unknown>;
+      break;
+    }
+  }
+  const state = diskState(record);
+  const model = state.model === null ? undefined : modelRuntime.getModel(state.model.provider, state.model.id);
+  return contextFromUsage(usage, model?.contextWindow ?? 0);
+}
+
+app.get("/sessions/:id/messages", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const loaded = live.get(id);
+  if (loaded === undefined) {
+    // History is read straight from the Pi session file: no agent session spin-up.
+    const history = readHistory(record);
+    return { messages: history.messages, cost: history.cost, isStreaming: false, context: diskContextUsage(record) };
+  }
+  const session = loaded.session;
+  const raw = session.messages;
+  const messages = raw
+    .map((message) => projectMessage(message))
+    .filter((message): message is ClientMessage => message !== undefined);
+  const usage = session.getContextUsage();
+  return {
+    messages,
+    cost: sumCost(raw),
+    isStreaming: session.isStreaming,
+    context: usage === undefined ? null : { tokens: usage.tokens, percent: usage.percent, contextWindow: usage.contextWindow },
+  };
+});
+
+app.get("/sessions/:id/commands", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const loaded = live.get(id);
+  return { commands: loaded === undefined ? await diskPromptTemplates(record.cwd) : liveCommands(loaded.session) };
+});
+
+app.get("/sessions/:id/state", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const loaded = live.get(id);
+  return loaded === undefined ? diskState(record) : liveState(loaded.session);
+});
+
+app.post("/sessions/:id/model", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const provider = typeof body["provider"] === "string" ? body["provider"] : "";
+  const modelId = typeof body["id"] === "string" ? body["id"] : "";
+  const model = modelRuntime.getModel(provider, modelId);
+  if (model === undefined || !availableModels.some((item) => item.provider === provider && item.id === modelId)) {
+    return reply.code(404).send({ error: "Unknown or unavailable model." });
+  }
+  const session = await ensureSession(record);
+  await session.setModel(model);
+  return liveState(session);
+});
+
+app.post("/sessions/:id/thinking", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const level = typeof body["level"] === "string" ? body["level"] : "";
+  const session = await ensureSession(record);
+  if (!session.getAvailableThinkingLevels().map(String).includes(level)) {
+    return reply.code(400).send({ error: "Unsupported thinking level for this model." });
+  }
+  session.setThinkingLevel(level as Parameters<AgentSession["setThinkingLevel"]>[0]);
+  return liveState(session);
+});
+
+app.patch("/sessions/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const title = typeof body["title"] === "string" ? body["title"].trim().slice(0, 120) : "";
+  if (title === "") return reply.code(400).send({ error: "Title is required." });
+  record.title = title;
+  record.updatedAt = Date.now();
+  await save();
+  broadcast({ type: "sessions_changed" });
+  return record;
+});
+
+app.post("/sessions/:id/prompt", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const text = typeof body["text"] === "string" ? body["text"].trim() : "";
+  const images: Array<{ type: "image"; data: string; mimeType: string }> = [];
+  if (Array.isArray(body["images"])) {
+    for (const raw of body["images"]) {
+      if (typeof raw !== "object" || raw === null) continue;
+      const item = raw as Record<string, unknown>;
+      if (typeof item["data"] === "string" && typeof item["mimeType"] === "string") {
+        images.push({ type: "image", data: item["data"], mimeType: item["mimeType"] });
+      }
+    }
+  }
+  if (text === "" && images.length === 0) return reply.code(400).send({ error: "Prompt text is required." });
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const session = await ensureSession(record);
+  if (record.title === "New chat") record.title = deriveTitle(text === "" ? "[image]" : text);
+  record.updatedAt = Date.now();
+  await save();
+  broadcast({ type: "sessions_changed" });
+  const streamingBehavior = body["mode"] === "steer" ? "steer" : "followUp";
+  const run = session.prompt(text, {
+    ...(images.length === 0 ? {} : { images }),
+    ...(session.isStreaming ? { streamingBehavior } : {}),
+  });
+  run.catch((error: unknown) => {
+    broadcast({
+      type: "session_event",
+      sessionId: id,
+      event: { type: "tau_notice", message: error instanceof Error ? error.message : String(error) },
+    });
+  });
+  return { ok: true, isStreaming: session.isStreaming };
+});
+
+app.post("/sessions/:id/abort", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const session = await ensureSession(record);
+  await session.abort();
+  return { ok: true };
+});
+
+app.delete("/sessions/:id", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const record = findRecord(id);
+  if (record === undefined) return reply.code(404).send({ error: "Session not found." });
+  const loaded = live.get(id);
+  if (loaded !== undefined) {
+    loaded.unsubscribe();
+    loaded.session.dispose();
+    live.delete(id);
+  }
+  await unlink(record.file).catch(() => undefined);
+  records = records.filter((item) => item.id !== id);
+  await save();
+  broadcast({ type: "sessions_changed" });
+  return { ok: true };
+});
+
+records = (await readJson<SessionRecord[]>(sessionsFile(), [])).filter((record) => existsSync(record.file));
+await save();
+
+const modelRuntime = await ModelRuntime.create({});
+const availableModels = await modelRuntime.getAvailable();
+
+await app.listen({ host: "127.0.0.1", port });
+const wss = new WebSocketServer({
+  server: app.server,
+  path: "/events",
+  verifyClient: (info, done) => {
+    const hostHeader = info.req.headers.host;
+    const ok = hostAllowed(hostHeader) && originAllowed(info.req.headers.origin, hostHeader);
+    done(ok, ok ? undefined : 403, ok ? undefined : "Forbidden");
+  },
+});
+wss.on("connection", (socket) => {
+  sockets.add(socket);
+  socket.on("close", () => sockets.delete(socket));
+});
+console.log(`tau daemon listening on http://127.0.0.1:${port}`);

@@ -1,0 +1,26 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+export function tauDir(): string {
+  return process.env["TAU_DATA_DIR"] ?? join(homedir(), ".tau");
+}
+
+export function dataDir(): string {
+  return join(tauDir(), "data");
+}
+
+export function casualDir(): string {
+  return join(tauDir(), "casual");
+}
+
+export function piSessionDir(): string {
+  return join(tauDir(), "pi-sessions");
+}
+
+export function projectsFile(): string {
+  return join(dataDir(), "projects.json");
+}
+
+export function sessionsFile(): string {
+  return join(dataDir(), "sessions.json");
+}
