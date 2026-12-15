@@ -7,6 +7,14 @@
 | `TAU_DAEMON_PORT` | `8605` | Internal session daemon port |
 | `TAU_DATA_DIR` | `~/.tau` | Projects, sessions, casual dir |
 
+## Run in the background (macOS)
+
+```bash
+TAU_HOST=0.0.0.0 npm run service
+```
+
+Installs two LaunchAgents: `dev.tau.daemon` (live sessions) and `dev.tau.web` (gateway). Both start at login and restart if they crash, keeping the `TAU_*` env vars from the install command. Restarting the gateway does not touch running sessions. Logs go to `~/Library/Logs/tau/`. Stop both with `launchctl bootout gui/$(id -u)/dev.tau.web; launchctl bootout gui/$(id -u)/dev.tau.daemon`.
+
 ## Phone and LAN access
 
 ```bash

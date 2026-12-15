@@ -6,6 +6,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "start": "node src/start.ts",
+    "service": "node scripts/install-service.mjs",
     "dev": "node src/start.ts",
     "test": "node --test 'src/*.test.ts' 'src/**/*.test.ts'",
     "typecheck": "tsc --noEmit"
