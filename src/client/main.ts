@@ -128,7 +128,6 @@ let pathSuggestTimer: number | null = null;
 
 const root = document.getElementById("app") as HTMLElement;
 
-
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,

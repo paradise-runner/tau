@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import Fastify, { type FastifyReply } from "fastify";
 import { WebSocket, WebSocketServer } from "ws";
-import { hostAllowed, isLoopbackHost, originAllowed, tokenFromHeaders, tokenMatches } from "./auth.ts";
+import { hostAllowed, originAllowed } from "./auth.ts";
 import { listFiles, readTextFile, writeTextFile } from "./files.ts";
 import { addProject, expandHome, getProject, listProjects, removeProject } from "./projects.ts";
 
@@ -13,35 +13,15 @@ const host = process.env["TAU_HOST"] ?? "127.0.0.1";
 const daemonPort = Number(process.env["TAU_DAEMON_PORT"] ?? 8605);
 const daemonBase = `http://127.0.0.1:${daemonPort}`;
 const clientDir = join(import.meta.dirname, "..", "dist", "client");
-const token = process.env["TAU_TOKEN"] ?? "";
 const bodyLimit = 16 * 1024 * 1024;
-
-if (!isLoopbackHost(host) && token === "") {
-  console.error("tau: TAU_HOST is not a loopback address; set TAU_TOKEN to a shared secret before exposing tau on the network.");
-  process.exit(1);
-}
 
 const app = Fastify({ logger: { level: "warn" }, bodyLimit });
 const browserSockets = new Set<WebSocket>();
-
-// Browsers and home-screen installers fetch icons/manifest without cookies.
-const publicAssets = new Set(["/favicon.svg", "/manifest.webmanifest", "/icon-180.png", "/icon-192.png", "/icon-512.png"]);
 
 app.addHook("onRequest", async (request, reply) => {
   const hostHeader = request.headers.host;
   if (!hostAllowed(hostHeader) || !originAllowed(request.headers.origin, hostHeader)) {
     return reply.code(403).send({ error: "Forbidden." });
-  }
-  if (token === "") return;
-  const path = request.url.split("?")[0] ?? "";
-  if ((request.method === "GET" || request.method === "HEAD") && publicAssets.has(path)) return;
-  const query = request.query as Record<string, unknown>;
-  const queryToken = typeof query["token"] === "string" ? query["token"] : undefined;
-  const provided = queryToken ?? tokenFromHeaders(request.headers);
-  if (!tokenMatches(token, provided)) return reply.code(401).send({ error: "Unauthorized." });
-  if (queryToken !== undefined) {
-    reply.header("set-cookie", `tau_token=${encodeURIComponent(token)}; HttpOnly; SameSite=Strict; Path=/`);
-    if (request.method === "GET" && (request.url === "/" || request.url.startsWith("/?"))) return reply.redirect("/");
   }
 });
 
@@ -304,10 +284,7 @@ const wss = new WebSocketServer({
   path: "/ws",
   verifyClient: (info, done) => {
     const hostHeader = info.req.headers.host;
-    const ok =
-      hostAllowed(hostHeader) &&
-      originAllowed(info.req.headers.origin, hostHeader) &&
-      (token === "" || tokenMatches(token, tokenFromHeaders(info.req.headers)));
+    const ok = hostAllowed(hostHeader) && originAllowed(info.req.headers.origin, hostHeader);
     done(ok, ok ? undefined : 403, ok ? undefined : "Forbidden");
   },
 });

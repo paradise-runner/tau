@@ -40,7 +40,7 @@ Restart the gateway/UI and your agent keeps working.
 
 ## Known limits
 
-- Localhost needs no login. LAN binding requires `TAU_TOKEN`.
+- No login. Anyone who can reach the port can use tau, so keep it on a trusted network and never expose it to the open internet.
 - No terminal, no git worktree UI, no plugins yet.
 - Empty sessions (never prompted) are pruned on restart.
 - Attachments: images only, up to 10 MB each, inline with tap-to-zoom.

@@ -1,13 +1,6 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { isLoopbackHost } from "./auth.ts";
-
-const host = process.env["TAU_HOST"] ?? "127.0.0.1";
-if (!isLoopbackHost(host) && (process.env["TAU_TOKEN"] ?? "") === "") {
-  console.error("tau: TAU_HOST is not a loopback address; set TAU_TOKEN to a shared secret before exposing tau on the network.");
-  process.exit(1);
-}
 
 const root = join(import.meta.dirname, "..");
 if (!existsSync(join(root, "dist", "client", "index.html"))) {
