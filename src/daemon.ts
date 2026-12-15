@@ -14,6 +14,7 @@ import { createAskUserTool } from "./askUserTool.ts";
 import { hostAllowed, originAllowed } from "./auth.ts";
 import { casualDir, piSessionDir, sessionsFile, settingsFile } from "./paths.ts";
 import { readJson, writeJson } from "./store.ts";
+import { settleStatus, type SessionStatus } from "./status.ts";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
 const ALL_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -28,6 +29,9 @@ export interface SessionRecord {
   createdAt: number;
   updatedAt: number;
   archivedAt?: number;
+  status?: SessionStatus;
+  finishedAt?: number;
+  readAt?: number;
 }
 
 interface DaemonSettings {
@@ -103,6 +107,28 @@ async function archiveOlderThan(days: number): Promise<number> {
   return count;
 }
 
+function subscribeSession(record: SessionRecord, session: AgentSession): () => void {
+  return session.subscribe((event) => {
+    broadcast({ type: "session_event", sessionId: record.id, event });
+    if (event.type === "session_info_changed" && typeof event.name === "string" && event.name !== "") {
+      record.title = event.name;
+      void save().then(() => broadcast({ type: "sessions_changed" }));
+    }
+    if (event.type === "agent_start") {
+      if (record.status !== undefined || record.finishedAt !== undefined) {
+        delete record.status;
+        delete record.finishedAt;
+        void save();
+      }
+      broadcast({ type: "sessions_changed" });
+    } else if (event.type === "agent_settled") {
+      record.status = settleStatus(session.messages as unknown[], event.aborted);
+      record.finishedAt = Date.now();
+      void save().then(() => broadcast({ type: "sessions_changed" }));
+    }
+  });
+}
+
 async function ensureSession(record: SessionRecord): Promise<AgentSession> {
   const existing = live.get(record.id);
   if (existing !== undefined) return existing.session;
@@ -116,13 +142,7 @@ async function ensureSession(record: SessionRecord): Promise<AgentSession> {
       modelRuntime,
       customTools: [createAskUserTool()],
     });
-    const unsubscribe = session.subscribe((event) => {
-      broadcast({ type: "session_event", sessionId: record.id, event });
-      if (event.type === "session_info_changed" && typeof event.name === "string" && event.name !== "") {
-        record.title = event.name;
-        void save().then(() => broadcast({ type: "sessions_changed" }));
-      }
-    });
+    const unsubscribe = subscribeSession(record, session);
     live.set(record.id, { session, unsubscribe });
     return session;
   })();
@@ -401,9 +421,7 @@ app.post("/sessions", async (request, reply) => {
   };
   records.push(record);
   await save();
-  const unsubscribe = session.subscribe((event) => {
-    broadcast({ type: "session_event", sessionId: id, event });
-  });
+  const unsubscribe = subscribeSession(record, session);
   live.set(id, { session, unsubscribe });
   broadcast({ type: "sessions_changed" });
   return record;
@@ -513,20 +531,30 @@ app.patch("/sessions/:id", async (request, reply) => {
   const body = (request.body ?? {}) as Record<string, unknown>;
   const hasTitle = typeof body["title"] === "string";
   const archived = typeof body["archived"] === "boolean" ? body["archived"] : undefined;
-  if (!hasTitle && archived === undefined) return reply.code(400).send({ error: "Title or archived is required." });
+  const read = body["read"] === true;
+  if (!hasTitle && archived === undefined && !read) return reply.code(400).send({ error: "Title, archived or read is required." });
+  let changed = false;
   if (hasTitle) {
     const title = (body["title"] as string).trim().slice(0, 120);
     if (title === "") return reply.code(400).send({ error: "Title is required." });
     record.title = title;
     record.updatedAt = Date.now();
+    changed = true;
   }
   if (archived === true && record.archivedAt === undefined) {
     const loaded = live.get(id);
     if (loaded?.session.isStreaming === true) await loaded.session.abort();
     record.archivedAt = Date.now();
-  } else if (archived === false) {
+    changed = true;
+  } else if (archived === false && record.archivedAt !== undefined) {
     delete record.archivedAt;
+    changed = true;
   }
+  if (read && record.finishedAt !== undefined && record.finishedAt > (record.readAt ?? 0)) {
+    record.readAt = Date.now();
+    changed = true;
+  }
+  if (!changed) return record;
   await save();
   broadcast({ type: "sessions_changed" });
   return record;
@@ -575,6 +603,8 @@ app.post("/sessions/:id/prompt", async (request, reply) => {
   const session = await ensureSession(record);
   if (record.title === "New chat") record.title = deriveTitle(text === "" ? "[image]" : text);
   record.updatedAt = Date.now();
+  delete record.status;
+  delete record.finishedAt;
   await save();
   broadcast({ type: "sessions_changed" });
   const streamingBehavior = body["mode"] === "steer" ? "steer" : "followUp";
@@ -583,6 +613,9 @@ app.post("/sessions/:id/prompt", async (request, reply) => {
     ...(session.isStreaming ? { streamingBehavior } : {}),
   });
   run.catch((error: unknown) => {
+    record.status = "error";
+    record.finishedAt = Date.now();
+    void save().then(() => broadcast({ type: "sessions_changed" }));
     broadcast({
       type: "session_event",
       sessionId: id,

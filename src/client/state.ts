@@ -18,6 +18,8 @@ export interface Project {
   createdAt: number;
 }
 
+export type SessionStatus = "done" | "waiting" | "error" | "stopped";
+
 export interface SessionInfo {
   id: string;
   kind: "casual" | "project";
@@ -26,6 +28,9 @@ export interface SessionInfo {
   title: string;
   updatedAt: number;
   archivedAt?: number;
+  status?: SessionStatus;
+  finishedAt?: number;
+  readAt?: number;
   isStreaming?: boolean;
 }
 

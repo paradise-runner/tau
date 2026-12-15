@@ -103,6 +103,8 @@ export const ICONS: Record<string, string> = {
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   arrowDown: '<path d="M12 5v14M6 13l6 6 6-6"/>',
   check: '<path d="m5 12 4 4 10-9"/>',
+  alert: '<path d="M12 4 3 20h18L12 4Z"/><path d="M12 10v4M12 17v.01"/>',
+  question: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 4 2c-.9.7-1.5 1.2-1.5 2.2M12 17v.01"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
   archive: '<rect x="4" y="4" width="16" height="5"/><path d="M6 9v10h12V9M10 13h4"/>',
   restore: '<path d="M4 12a8 8 0 1 0 2.3-5.7L4 8"/><path d="M4 4v4h4"/>',

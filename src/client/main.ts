@@ -496,6 +496,16 @@ async function refreshSessions(): Promise<void> {
   }
 }
 
+async function markRead(id: string, force = false): Promise<void> {
+  const session = openSession(id);
+  if (!force && (session === undefined || session.finishedAt === undefined || session.finishedAt <= (session.readAt ?? 0))) return;
+  if (session !== undefined) session.readAt = Date.now();
+  await api(`/api/sessions/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ read: true }),
+  }).catch(() => undefined);
+}
+
 async function refreshSettings(): Promise<void> {
   try {
     const result = await api<{ autoArchiveDays: number }>("/api/settings");
@@ -727,6 +737,7 @@ async function openChat(id: string, animate = true): Promise<void> {
   };
   if (animate) await withViewTransition("push", update);
   else update();
+  void markRead(id);
   await Promise.all([refreshMessages(), refreshChatState(), refreshCommands(id)]);
   if (state.openSessionId === id && pendingScrollRestore !== null && pendingScrollRestore.id === id) {
     const transcript = document.getElementById("transcript");
@@ -1012,7 +1023,10 @@ function handleSocketMessage(raw: string): void {
       state.streaming = false;
       state.live = { text: "", thinking: "", status: "", tool: "" };
       state.queue = { steering: [], followUp: [] };
-      if (state.openSessionId !== null) void refreshCommands(state.openSessionId);
+      if (state.openSessionId !== null) {
+        if (document.visibilityState === "visible") void markRead(state.openSessionId, true);
+        void refreshCommands(state.openSessionId);
+      }
       void refreshMessages();
       void refreshOpenSvg();
       void refreshPreview();
@@ -1030,6 +1044,7 @@ function handleSocketMessage(raw: string): void {
       state.notice = String(event["message"] ?? "Unknown error");
       state.streaming = false;
       state.live = { text: "", thinking: "", status: "", tool: "" };
+      if (state.openSessionId !== null && document.visibilityState === "visible") void markRead(state.openSessionId, true);
       void refreshMessages();
       updateChat();
       break;
@@ -1096,7 +1111,9 @@ function reconnectNow(): void {
 }
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") reconnectNow();
+  if (document.visibilityState !== "visible") return;
+  reconnectNow();
+  if (state.openSessionId !== null) void markRead(state.openSessionId, true);
 });
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) reconnectNow();
@@ -1524,6 +1541,12 @@ root.addEventListener("click", (event) => {
 
 root.addEventListener("pointerdown", (event) => {
   const target = event.target as HTMLElement;
+  // Send on pointerdown so the tap never blurs the textarea and drops the keyboard/layout before click lands.
+  if (target.closest("[data-action='send']") !== null) {
+    event.preventDefault();
+    void sendPrompt();
+    return;
+  }
   const head = target.closest(".preview-head") as HTMLElement | null;
   if (head === null || target.closest("button") !== null) return;
   const container = head.closest(".chat") as HTMLElement | null;

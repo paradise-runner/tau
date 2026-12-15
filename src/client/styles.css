@@ -547,12 +547,53 @@ button {
 
 .session-meta .live-dot {
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--accent);
   margin-right: 5px;
-  vertical-align: 1px;
+  vertical-align: 0px;
+  animation: status-breathe 2s ease-in-out infinite;
+}
+
+@keyframes status-breathe {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    opacity: 0.7;
+    box-shadow: 0 0 7px 3px color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+}
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: -1px;
+  color: var(--muted);
+}
+
+.status-badge .icon {
+  width: 11px;
+  height: 11px;
+}
+
+.status-badge.waiting {
+  color: var(--accent);
+}
+
+.status-badge.error {
+  color: var(--red);
+}
+
+.status-badge.unread {
+  font-weight: 700;
+}
+
+.status-badge.done.unread {
+  color: var(--accent);
 }
 
 .session-row .iconbtn {
@@ -1614,7 +1655,8 @@ summary.activity-row::-webkit-details-marker {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sq.live {
+  .sq.live,
+  .session-meta .live-dot {
     animation: none;
   }
 

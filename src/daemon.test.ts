@@ -118,6 +118,19 @@ test("sessions archive, restore, and auto-archive past the configured threshold"
     ).json()) as { archivedAt?: number };
     assert.equal(restored.archivedAt, undefined);
 
+    const read = await fetch(sessionUrl, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ read: true }),
+    });
+    assert.equal(read.status, 200);
+    const badPatch = await fetch(sessionUrl, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    assert.equal(badPatch.status, 400);
+
     await stopDaemon(daemon);
     const sessionsPath = join(dataDir, "data", "sessions.json");
     const stored = JSON.parse(await readFile(sessionsPath, "utf8")) as Array<Record<string, unknown>>;

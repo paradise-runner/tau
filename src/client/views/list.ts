@@ -1,4 +1,4 @@
-import { state, type SessionInfo } from "../state.ts";
+import { state, type SessionInfo, type SessionStatus } from "../state.ts";
 import { esc, getPathRoot, icon, timeAgo } from "../ui.ts";
 
 export function matchesSearch(session: SessionInfo): boolean {
@@ -21,15 +21,42 @@ function isSelected(id: string): boolean {
   return state.selecting?.ids.includes(id) === true;
 }
 
+const STATUS_LABELS: Record<SessionStatus, string> = {
+  done: "Finished",
+  waiting: "Needs input",
+  error: "Error",
+  stopped: "Stopped",
+};
+
+const STATUS_ICONS: Record<SessionStatus, string> = {
+  done: "check",
+  waiting: "question",
+  error: "alert",
+  stopped: "stop",
+};
+
+function statusBadge(session: SessionInfo): string {
+  const status = session.status;
+  if (status === undefined) return "";
+  const unread = session.finishedAt !== undefined && session.finishedAt > (session.readAt ?? 0);
+  if (status === "done" && !unread) return "";
+  const label = STATUS_LABELS[status];
+  return `<span class="status-badge ${status}${unread ? " unread" : ""}" role="img" aria-label="${label}" title="${label}">${icon(STATUS_ICONS[status], "xs")}</span>`;
+}
+
 export function sessionRow(session: SessionInfo, selecting = false): string {
   const live = session.isStreaming === true;
   const selected = selecting && isSelected(session.id);
+  const badge = statusBadge(session);
+  const meta = live
+    ? `<span class="live-dot" role="img" aria-label="Working" title="Working"></span>${timeAgo(session.updatedAt)}`
+    : `${badge === "" ? "" : `${badge} · `}${timeAgo(session.updatedAt)}`;
   return `<li class="session-row${selected ? " selected" : ""}">
     <button class="session-open" data-action="${selecting ? "toggle-select" : "open-session"}" data-id="${session.id}">
       ${selecting ? `<span class="check${selected ? " on" : ""}">${selected ? icon("check", "xs") : ""}</span>` : ""}
       <span class="session-main">
         <span class="session-title">${esc(session.title)}</span>
-        <span class="session-meta">${live ? `<span class="live-dot"></span>Working · ` : ""}${timeAgo(session.updatedAt)}</span>
+        <span class="session-meta">${meta}</span>
       </span>
     </button>
   </li>`;
