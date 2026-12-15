@@ -76,6 +76,12 @@ export function casualTabHtml(): string {
     </ul>`;
 }
 
+export function pathSuggestHtml(): string {
+  return state.pathSuggestions
+    .map((path) => `<button type="button" class="path-suggest-item" data-action="pick-path" data-path="${esc(path)}">${icon("folder", "xs")}<span>${esc(path)}</span></button>`)
+    .join("");
+}
+
 export function projectsTabHtml(): string {
   const searching = state.search.trim() !== "";
   const visible = state.projects
@@ -118,7 +124,7 @@ export function projectsTabHtml(): string {
         <input id="project-path" type="text" placeholder="${esc(getPathRoot())} or /path/to/project" value="${esc(state.projectPath)}" autocomplete="off" />
         <button class="btn" type="submit">Add</button>
       </form>
-      ${state.pathSuggestions.length === 0 ? "" : `<div class="path-suggest">${state.pathSuggestions.map((path) => `<button type="button" class="path-suggest-item" data-action="pick-path" data-path="${esc(path)}">${icon("folder", "xs")}<span>${esc(path)}</span></button>`).join("")}</div>`}
+      <div class="path-suggest" id="path-suggest"${state.pathSuggestions.length === 0 ? " hidden" : ""}>${pathSuggestHtml()}</div>
       ${state.projectError === "" ? "" : `<div class="form-error">${esc(state.projectError)}</div>`}`
     : "";
   const emptyText = searching ? "No matching sessions." : "Add a folder to start a project.";

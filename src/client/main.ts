@@ -30,7 +30,7 @@ import {
 } from "./state.ts";
 import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
 import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
-import { casualTabHtml, projectsTabHtml, sessionsInScope } from "./views/list.ts";
+import { casualTabHtml, pathSuggestHtml, projectsTabHtml, sessionsInScope } from "./views/list.ts";
 import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
 import { settingsHtml } from "./views/settings.ts";
 
@@ -47,7 +47,12 @@ async function loadPathSuggestions(): Promise<void> {
   const root = encodeURIComponent(getPathRoot());
   const result = await api<{ dirs: string[] }>(`/api/dirs?q=${query}&root=${root}`).catch(() => ({ dirs: [] }));
   state.pathSuggestions = result.dirs;
-  render();
+  // Patch only the suggestion list; a full render would replace the focused input and drop the mobile keyboard.
+  const box = document.getElementById("path-suggest");
+  if (box !== null) {
+    box.innerHTML = pathSuggestHtml();
+    box.hidden = state.pathSuggestions.length === 0;
+  }
 }
 
 
@@ -1241,9 +1246,10 @@ root.addEventListener("click", (event) => {
   } else if (action === "pick-path") {
     const path = target.dataset["path"] ?? "";
     state.projectPath = path.endsWith("/") ? path : `${path}/`;
-    render();
+    const input = document.getElementById("project-path") as HTMLInputElement | null;
+    if (input !== null) input.value = state.projectPath;
     void loadPathSuggestions();
-    document.getElementById("project-path")?.focus();
+    input?.focus();
   } else if (action === "back") {
     withViewTransition("pop", () => {
       state.openSessionId = null;
