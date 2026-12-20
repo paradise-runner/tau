@@ -5,7 +5,9 @@ import type { Block } from "./state.ts";
 marked.setOptions({ gfm: true, breaks: true });
 
 export function renderMarkdown(text: string): string {
-  return DOMPurify.sanitize(marked.parse(text, { async: false }) as string);
+  return DOMPurify.sanitize(marked.parse(text, { async: false }) as string)
+    .replace(/<table>/g, '<div class="md-table"><table>')
+    .replace(/<\/table>/g, "</table></div>");
 }
 
 export type Theme = "system" | "light" | "dark";
