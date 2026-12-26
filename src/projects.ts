@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { projectsFile } from "./paths.ts";
@@ -26,12 +26,19 @@ export async function getProject(id: string): Promise<Project | undefined> {
   return (await listProjects()).find((project) => project.id === id);
 }
 
-export async function addProject(input: string): Promise<Project> {
+export async function addProject(input: string, options: { create?: boolean } = {}): Promise<Project> {
   const trimmed = input.trim();
   if (!trimmed) throw new Error("Path is required.");
   const path = resolve(expandHome(trimmed));
   const info = await stat(path).catch(() => undefined);
-  if (info?.isDirectory() !== true) throw new Error(`Not a directory: ${path}`);
+  if (info === undefined) {
+    if (options.create !== true) {
+      throw Object.assign(new Error(`Folder does not exist: ${path}`), { statusCode: 404 });
+    }
+    await mkdir(path, { recursive: true });
+  } else if (!info.isDirectory()) {
+    throw new Error(`Not a directory: ${path}`);
+  }
   const projects = await listProjects();
   const existing = projects.find((project) => project.path === path);
   if (existing !== undefined) return existing;

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -13,9 +13,16 @@ test("add project is idempotent and validates directory", async () => {
   assert.equal(project.path, resolve(folder));
   assert.equal((await addProject(folder)).id, project.id);
   assert.equal((await listProjects()).length, 1);
-  await assert.rejects(() => addProject(join(folder, "missing")), /Not a directory/);
+  const missing = join(folder, "missing");
+  await assert.rejects(() => addProject(missing), /does not exist/);
+  const created = await addProject(join(missing, "nested"), { create: true });
+  assert.equal(created.path, resolve(missing, "nested"));
+  const file = join(folder, "file");
+  await writeFile(file, "");
+  await assert.rejects(() => addProject(file, { create: true }), /Not a directory/);
   await assert.rejects(() => addProject("   "), /required/);
   assert.equal(await removeProject(project.id), true);
   assert.equal(await removeProject(project.id), false);
+  assert.equal(await removeProject(created.id), true);
   assert.equal((await listProjects()).length, 0);
 });

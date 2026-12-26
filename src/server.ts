@@ -63,9 +63,10 @@ app.post("/api/projects", async (request, reply) => {
   const body = (request.body ?? {}) as Record<string, unknown>;
   if (typeof body["path"] !== "string") return fail(reply, "Path is required.");
   try {
-    return { project: await addProject(body["path"]) };
+    return { project: await addProject(body["path"], { create: body["create"] === true }) };
   } catch (error) {
-    return fail(reply, error instanceof Error ? error.message : String(error));
+    const code = (error as { statusCode?: unknown }).statusCode;
+    return fail(reply, error instanceof Error ? error.message : String(error), typeof code === "number" ? code : 400);
   }
 });
 

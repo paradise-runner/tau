@@ -152,6 +152,7 @@ export function projectsTabHtml(): string {
         <button class="btn" type="submit">Add</button>
       </form>
       <div class="path-suggest" id="path-suggest"${state.pathSuggestions.length === 0 ? " hidden" : ""}>${pathSuggestHtml()}</div>
+      ${state.projectMissing ? `<div class="form-warning">This folder doesn't exist yet. Creating it will make a new folder. <button class="btn" type="button" data-action="create-project">Create folder</button></div>` : ""}
       ${state.projectError === "" ? "" : `<div class="form-error">${esc(state.projectError)}</div>`}`
     : "";
   const emptyText = searching ? "No matching sessions." : "Add a folder to start a project.";

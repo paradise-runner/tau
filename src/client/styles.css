@@ -631,6 +631,15 @@ button {
   margin: 8px 0 0;
 }
 
+.form-warning {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12.5px;
+  margin: 8px 0 0;
+}
+
 .path-suggest {
   border: 1px solid var(--line);
   border-top: none;

@@ -126,6 +126,7 @@ export const state = {
   projectPath: "",
   pathSuggestions: [] as string[],
   projectError: "",
+  projectMissing: false,
   connected: true,
   settingsOpen: false,
   search: "",

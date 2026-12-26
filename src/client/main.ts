@@ -139,7 +139,10 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!response.ok) throw new Error(typeof body["error"] === "string" ? body["error"] : `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(typeof body["error"] === "string" ? body["error"] : `Request failed (${response.status})`);
+    throw Object.assign(error, { status: response.status });
+  }
   return body as T;
 }
 
@@ -1256,10 +1259,13 @@ root.addEventListener("click", (event) => {
   } else if (action === "add-project") {
     state.addingProject = true;
     state.projectError = "";
+    state.projectMissing = false;
     state.pathSuggestions = [];
     render();
     document.getElementById("project-path")?.focus();
     void loadPathSuggestions();
+  } else if (action === "create-project") {
+    submitProject(true);
   } else if (action === "pick-path") {
     const path = target.dataset["path"] ?? "";
     state.projectPath = path.endsWith("/") ? path : `${path}/`;
@@ -1586,12 +1592,10 @@ root.addEventListener("pointerdown", (event) => {
   document.addEventListener("pointercancel", onUp);
 });
 
-root.addEventListener("submit", (event) => {
-  const form = (event.target as HTMLElement).closest("form[data-action='submit-project']");
-  if (form === null) return;
-  event.preventDefault();
+function submitProject(create: boolean): void {
   state.projectError = "";
-  void api<{ project: Project }>("/api/projects", { method: "POST", body: JSON.stringify({ path: state.projectPath }) })
+  state.projectMissing = false;
+  void api<{ project: Project }>("/api/projects", { method: "POST", body: JSON.stringify({ path: state.projectPath, create }) })
     .then(async () => {
       state.addingProject = false;
       state.projectPath = "";
@@ -1600,9 +1604,17 @@ root.addEventListener("submit", (event) => {
       render();
     })
     .catch((error: unknown) => {
-      state.projectError = errorMessage(error);
+      if (!create && (error as { status?: unknown }).status === 404) state.projectMissing = true;
+      else state.projectError = errorMessage(error);
       render();
     });
+}
+
+root.addEventListener("submit", (event) => {
+  const form = (event.target as HTMLElement).closest("form[data-action='submit-project']");
+  if (form === null) return;
+  event.preventDefault();
+  submitProject(false);
 });
 
 root.addEventListener("input", (event) => {
@@ -1619,6 +1631,10 @@ root.addEventListener("input", (event) => {
     if (state.slashOpen || wasOpen) updateChat();
   } else if (target.id === "project-path") {
     state.projectPath = (target as HTMLInputElement).value;
+    if (state.projectMissing) {
+      state.projectMissing = false;
+      document.querySelector(".form-warning")?.remove();
+    }
     schedulePathSuggestions();
   } else if (target.id === "paths-root-input") {
     const value = (target as HTMLInputElement).value.trim();
