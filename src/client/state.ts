@@ -141,6 +141,7 @@ export const state = {
   queue: { steering: [] as string[], followUp: [] as string[] },
   attachments: [] as { data: string; mimeType: string; name: string }[],
   askDraft: {} as Record<string, Record<string, string[]>>,
+  askCustom: {} as Record<string, Record<string, string>>,
   lightbox: null as string | null,
   chatState: { model: null, thinkingLevel: "", thinkingLevels: [] } as ChatState,
   picker: {

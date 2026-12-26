@@ -171,16 +171,19 @@ function pickCommand(name: string): void {
 }
 
 
-async function submitAsk(ask: AskRequest, draft: Record<string, string[]>): Promise<void> {
+async function submitAsk(ask: AskRequest, draft: Record<string, string[]>, customDraft: Record<string, string>): Promise<void> {
   const id = state.openSessionId;
   if (id === null) return;
   const lines = [`[ask_user:${ask.askId}]`];
   for (const question of ask.questions) {
+    const custom = customDraft[question.id]?.trim() ?? "";
     const picked = draft[question.id] ?? [];
     const labels = question.options.filter((option) => picked.includes(option.value)).map((option) => option.label);
-    lines.push(`- ${question.question}: ${labels.length === 0 ? "(unanswered)" : labels.join(", ")}`);
+    const answer = custom !== "" ? custom : labels.join(", ");
+    lines.push(`- ${question.question}: ${answer === "" ? "(unanswered)" : answer}`);
   }
   delete state.askDraft[ask.askId];
+  delete state.askCustom[ask.askId];
   updateChat();
   try {
     await api(`/api/sessions/${encodeURIComponent(id)}/prompt`, {
@@ -406,6 +409,14 @@ function render(): void {
       if (next instanceof HTMLTextAreaElement || next instanceof HTMLInputElement) {
         if (selectionStart !== null) next.setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
       }
+    }
+  } else if (activeBefore?.classList.contains("ask-custom-input")) {
+    const next = [...root.querySelectorAll<HTMLInputElement>(".ask-custom-input")].find(
+      (input) => input.dataset["ask"] === activeBefore.dataset["ask"] && input.dataset["q"] === activeBefore.dataset["q"],
+    );
+    if (next !== undefined) {
+      next.focus();
+      if (selectionStart !== null) next.setSelectionRange(selectionStart, selectionEnd ?? selectionStart);
     }
   }
   const mainAfter = root.querySelector<HTMLElement>(".main");
@@ -714,6 +725,7 @@ async function openChat(id: string, animate = true): Promise<void> {
     state.slashIndex = 0;
     state.lightbox = null;
     state.askDraft = {};
+    state.askCustom = {};
     state.commands = state.commandsFor === id ? state.commands : [];
     state.draft = localStorage.getItem(`tau.draft.${id}`) ?? "";
     state.chatState = { model: null, thinkingLevel: "", thinkingLevels: [] };
@@ -1522,6 +1534,9 @@ root.addEventListener("click", (event) => {
     const question = ask?.questions.find((item) => item.id === questionId);
     if (ask !== undefined && question !== undefined) {
       const draft = { ...(state.askDraft[askId] ?? {}) };
+      const customDraft = { ...(state.askCustom[askId] ?? {}) };
+      delete customDraft[questionId];
+      state.askCustom = { ...state.askCustom, [askId]: customDraft };
       const picked = draft[questionId] ?? [];
       if (question.multiple) {
         draft[questionId] = picked.includes(value) ? picked.filter((item) => item !== value) : [...picked, value];
@@ -1530,18 +1545,31 @@ root.addEventListener("click", (event) => {
       } else {
         draft[questionId] = [value];
         state.askDraft = { ...state.askDraft, [askId]: draft };
-        if (ask.questions.length === 1) void submitAsk(ask, draft);
+        if (ask.questions.length === 1) void submitAsk(ask, draft, customDraft);
         else render();
       }
     }
+  } else if (action === "ask-custom-toggle") {
+    const askId = target.dataset["ask"] ?? "";
+    const questionId = target.dataset["q"] ?? "";
+    const customDraft = { ...(state.askCustom[askId] ?? {}) };
+    if (customDraft[questionId] === undefined) customDraft[questionId] = "";
+    else delete customDraft[questionId];
+    state.askCustom = { ...state.askCustom, [askId]: customDraft };
+    const draft = { ...(state.askDraft[askId] ?? {}) };
+    delete draft[questionId];
+    state.askDraft = { ...state.askDraft, [askId]: draft };
+    render();
+    const input = document.querySelector(`.ask-custom-input[data-ask="${askId}"][data-q="${questionId}"]`) as HTMLInputElement | null;
+    input?.focus();
   } else if (action === "ask-submit") {
     const askId = target.dataset["ask"] ?? "";
     const ask = findAsk(askId);
-    if (ask !== undefined) void submitAsk(ask, state.askDraft[askId] ?? {});
+    if (ask !== undefined) void submitAsk(ask, state.askDraft[askId] ?? {}, state.askCustom[askId] ?? {});
   } else if (action === "ask-skip") {
     const askId = target.dataset["ask"] ?? "";
     const ask = findAsk(askId);
-    if (ask !== undefined) void submitAsk(ask, {});
+    if (ask !== undefined) void submitAsk(ask, {}, {});
   }
 });
 
@@ -1646,6 +1674,10 @@ root.addEventListener("input", (event) => {
   } else if (target.id === "session-search") {
     state.search = (target as HTMLInputElement).value;
     render();
+  } else if (target.classList.contains("ask-custom-input")) {
+    const askId = target.dataset["ask"] ?? "";
+    const questionId = target.dataset["q"] ?? "";
+    state.askCustom = { ...state.askCustom, [askId]: { ...(state.askCustom[askId] ?? {}), [questionId]: (target as HTMLInputElement).value } };
   } else if (target.id === "rename-input" && state.renaming !== null) {
     state.renaming = { ...state.renaming, value: (target as HTMLInputElement).value };
   } else if (target.id === "file-editor" && state.files.file !== null) {

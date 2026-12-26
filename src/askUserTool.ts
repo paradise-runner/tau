@@ -44,7 +44,7 @@ export function createAskUserTool() {
     name: "ask_user",
     label: "Ask user",
     description:
-      "Ask the user one or more questions with fixed options (pick-one or pick-many) as an interactive form in their browser, then end this run. Answers arrive later as a follow-up message; the user may skip any question.",
+      "Ask the user one or more questions with fixed options (pick-one or pick-many) as an interactive form in their browser, then end this run. The user may also write a custom answer instead of picking an option, or skip any question. Answers arrive later as a follow-up message.",
     promptSnippet: "ask_user: show the user a pick-one or pick-many question form; ends the run, answers return as a follow-up",
     promptGuidelines: [
       "When a decision or choice belongs to the user, call ask_user with clear options instead of asking in prose. Set multiple: true for pick-many questions. Call it alone and last; do not repost the same questions or poll for answers.",

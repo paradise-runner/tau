@@ -152,10 +152,13 @@ export function answeredAskIds(): Set<string> {
 export function renderAskCard(ask: AskRequest, answered: Set<string>): string {
   const done = answered.has(ask.askId);
   const draft = state.askDraft[ask.askId] ?? {};
+  const customDraft = state.askCustom[ask.askId] ?? {};
   const single = ask.questions.length === 1 && ask.questions[0].multiple !== true;
+  const anyCustom = ask.questions.some((question) => customDraft[question.id] !== undefined);
   const questionsHtml = ask.questions
     .map((question) => {
       const picked = draft[question.id] ?? [];
+      const custom = customDraft[question.id];
       const optionsHtml = question.options
         .map((option) => {
           const on = picked.includes(option.value);
@@ -169,13 +172,17 @@ export function renderAskCard(ask: AskRequest, answered: Set<string>): string {
         <div class="ask-q-head"><span class="micro">${question.multiple ? "Pick any" : "Pick one"}</span><span class="ask-q-text">${esc(question.question)}</span></div>
         ${question.detail === undefined ? "" : `<div class="ask-q-detail">${esc(question.detail)}</div>`}
         <div class="ask-options">${optionsHtml}</div>
+        <button class="ask-opt ask-custom-toggle ${custom !== undefined ? "selected" : ""}" data-action="ask-custom-toggle" data-ask="${esc(ask.askId)}" data-q="${esc(question.id)}" ${done ? "disabled" : ""}>
+          <span class="ask-opt-label">Write my own answer</span>
+        </button>
+        ${custom === undefined ? "" : `<input class="ask-custom-input" data-ask="${esc(ask.askId)}" data-q="${esc(question.id)}" value="${esc(custom)}" placeholder="Type your answer" ${done ? "disabled" : ""} />`}
       </div>`;
     })
     .join("");
   const foot = done
     ? `<div class="ask-foot"><span class="micro">Answered</span></div>`
     : `<div class="ask-foot">
-        ${single ? `<span class="micro">Tap a choice</span>` : `<button class="btn" data-action="ask-submit" data-ask="${esc(ask.askId)}">Send answers</button>`}
+        ${single && !anyCustom ? `<span class="micro">Tap a choice</span>` : `<button class="btn" data-action="ask-submit" data-ask="${esc(ask.askId)}">Send answers</button>`}
         <button class="textbtn" data-action="ask-skip" data-ask="${esc(ask.askId)}">Skip</button>
       </div>`;
   return `<div class="ask">${questionsHtml}${foot}</div>`;
