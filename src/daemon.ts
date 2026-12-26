@@ -11,9 +11,12 @@ import {
 import Fastify from "fastify";
 import { WebSocketServer, type WebSocket } from "ws";
 import { createAskUserTool } from "./askUserTool.ts";
+import { createReviewTools } from "./reviewTools.ts";
+import type { ReviewSessionMeta } from "./reviews.ts";
 import { hostAllowed, originAllowed } from "./auth.ts";
 import { casualDir, piSessionDir, sessionsFile, settingsFile } from "./paths.ts";
 import { readJson, writeJson } from "./store.ts";
+import { isUnread } from "./runState.ts";
 import { settleStatus, type SessionStatus } from "./status.ts";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 
@@ -21,8 +24,9 @@ const ALL_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh",
 
 export interface SessionRecord {
   id: string;
-  kind: "casual" | "project";
+  kind: "casual" | "project" | "review";
   projectId: string | null;
+  review?: ReviewSessionMeta;
   cwd: string;
   file: string;
   title: string;
@@ -33,6 +37,8 @@ export interface SessionRecord {
   finishedAt?: number;
   readAt?: number;
 }
+
+export type SessionInfo = SessionRecord & { isStreaming: boolean };
 
 interface DaemonSettings {
   autoArchiveDays: number;
@@ -54,6 +60,19 @@ export interface ClientMessage {
   errorMessage?: string;
   stopReason?: string;
   timestamp?: number;
+}
+
+export interface ModelInfo {
+  provider: string;
+  id: string;
+  name: string;
+  reasoning: boolean;
+}
+
+export interface ChatState {
+  model: ModelInfo | null;
+  thinkingLevel: string;
+  thinkingLevels: string[];
 }
 
 interface LiveSession {
@@ -96,6 +115,7 @@ async function archiveOlderThan(days: number): Promise<number> {
   let count = 0;
   for (const record of records) {
     if (record.archivedAt !== undefined || record.updatedAt > cutoff) continue;
+    if (record.kind === "review") continue;
     if (live.get(record.id)?.session.isStreaming === true) continue;
     record.archivedAt = Date.now();
     count += 1;
@@ -105,6 +125,22 @@ async function archiveOlderThan(days: number): Promise<number> {
     broadcast({ type: "sessions_changed" });
   }
   return count;
+}
+
+function notifyReviewSettled(record: SessionRecord): void {
+  if (record.kind !== "review" || record.review === undefined) return;
+  const base = `http://127.0.0.1:${process.env["TAU_PORT"] ?? 8604}`;
+  void fetch(`${base}/api/reviews/internal/session-settled`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      repoPath: record.review.repoPath,
+      number: record.review.number,
+      sessionId: record.id,
+      status: record.status ?? "done",
+      finishedAt: record.finishedAt,
+    }),
+  }).catch(() => undefined);
 }
 
 function subscribeSession(record: SessionRecord, session: AgentSession): () => void {
@@ -125,6 +161,7 @@ function subscribeSession(record: SessionRecord, session: AgentSession): () => v
       record.status = settleStatus(session.messages as unknown[], event.aborted);
       record.finishedAt = Date.now();
       void save().then(() => broadcast({ type: "sessions_changed" }));
+      notifyReviewSettled(record);
     }
   });
 }
@@ -140,7 +177,7 @@ async function ensureSession(record: SessionRecord): Promise<AgentSession> {
       cwd: record.cwd,
       sessionManager,
       modelRuntime,
-      customTools: [createAskUserTool()],
+      customTools: [createAskUserTool(), ...(record.kind === "review" && record.review !== undefined ? createReviewTools(record.review, record.id) : [])],
     });
     const unsubscribe = subscribeSession(record, session);
     live.set(record.id, { session, unsubscribe });
@@ -222,7 +259,7 @@ function deriveTitle(text: string): string {
   return clean.length > 56 ? `${clean.slice(0, 56)}…` : clean || "New chat";
 }
 
-function describeModel(model: { provider: string; id: string; name?: string; reasoning?: boolean } | undefined) {
+function describeModel(model: { provider: string; id: string; name?: string; reasoning?: boolean } | undefined): ModelInfo | null {
   if (model === undefined) return null;
   return {
     provider: model.provider,
@@ -236,7 +273,7 @@ function levelsForModel(reasoning: boolean): string[] {
   return reasoning ? [...ALL_THINKING_LEVELS] : ["off"];
 }
 
-function diskState(record: SessionRecord) {
+function diskState(record: SessionRecord): ChatState {
   const sessionManager = SessionManager.open(record.file, piSessionDir());
   let selected: { provider: string; id: string } | undefined;
   let thinking: string | undefined;
@@ -265,7 +302,7 @@ function diskState(record: SessionRecord) {
   };
 }
 
-function liveState(session: AgentSession) {
+function liveState(session: AgentSession): ChatState {
   return {
     model: describeModel(session.model),
     thinkingLevel: session.thinkingLevel,
@@ -273,34 +310,52 @@ function liveState(session: AgentSession) {
   };
 }
 
-function sumCost(messages: unknown[]): number {
-  let total = 0;
-  for (const raw of messages) {
-    if (typeof raw !== "object" || raw === null) continue;
-    const message = raw as Record<string, unknown>;
-    if (message["role"] !== "assistant") continue;
-    const usage = message["usage"];
-    if (typeof usage !== "object" || usage === null) continue;
-    const cost = (usage as Record<string, unknown>)["cost"];
-    if (typeof cost !== "object" || cost === null) continue;
-    const value = (cost as Record<string, unknown>)["total"];
-    if (typeof value === "number" && Number.isFinite(value)) total += value;
-  }
-  return total;
+interface CostSummary {
+  cost: number;
+  estimated: boolean;
 }
 
-function readHistory(record: SessionRecord): { messages: ClientMessage[]; cost: number } {
+function addUsageCost(summary: CostSummary, usage: unknown): void {
+  if (typeof usage !== "object" || usage === null) return;
+  const rawCost = (usage as Record<string, unknown>)["cost"];
+  if (typeof rawCost !== "object" || rawCost === null) return;
+  const cost = rawCost as Record<string, unknown>;
+  const value = cost["total"];
+  if (typeof value !== "number" || !Number.isFinite(value)) return;
+  summary.cost += value;
+  // Pi overwrites total only when the provider reports billed cost; otherwise it is a catalog estimate.
+  if (value > 0 && cost["totalFromProvider"] !== true) summary.estimated = true;
+}
+
+function sumCost(entries: unknown[]): CostSummary {
+  const summary: CostSummary = { cost: 0, estimated: false };
+  for (const raw of entries) {
+    if (typeof raw !== "object" || raw === null) continue;
+    const entry = raw as Record<string, unknown>;
+    if (entry["type"] === "usage") addUsageCost(summary, entry["usage"]);
+    else if (entry["type"] === "branch_summary" || entry["type"] === "compaction") addUsageCost(summary, entry["usage"]);
+    else if (entry["type"] === "message") {
+      const message = entry["message"];
+      if (typeof message !== "object" || message === null) continue;
+      const role = (message as Record<string, unknown>)["role"];
+      if (role === "assistant" || role === "toolResult") addUsageCost(summary, (message as Record<string, unknown>)["usage"]);
+    }
+  }
+  return summary;
+}
+
+function readHistory(record: SessionRecord): { messages: ClientMessage[]; cost: CostSummary } {
   const sessionManager = SessionManager.open(record.file, piSessionDir());
   const raw = sessionManager.buildSessionContext().messages;
   return {
-    cost: sumCost(raw),
+    cost: sumCost(sessionManager.getEntries() as unknown[]),
     messages: raw
       .map((message) => projectMessage(message))
       .filter((message): message is ClientMessage => message !== undefined),
   };
 }
 
-interface CommandInfo {
+export interface CommandInfo {
   name: string;
   description: string;
   argumentHint?: string;
@@ -386,13 +441,34 @@ app.get("/sessions", async () =>
 
 app.post("/sessions", async (request, reply) => {
   const body = (request.body ?? {}) as Record<string, unknown>;
-  const kind = body["kind"] === "project" ? "project" : "casual";
+  const kind = body["kind"] === "project" ? "project" : body["kind"] === "review" ? "review" : "casual";
   let cwd: string;
+  let review: ReviewSessionMeta | undefined;
   if (kind === "project") {
     if (typeof body["cwd"] !== "string" || body["cwd"].trim() === "") {
       return reply.code(400).send({ error: "cwd is required for project sessions." });
     }
     cwd = body["cwd"];
+  } else if (kind === "review") {
+    const rawReview = typeof body["review"] === "object" && body["review"] !== null ? (body["review"] as Record<string, unknown>) : undefined;
+    if (
+      typeof body["cwd"] !== "string" || body["cwd"].trim() === "" || rawReview === undefined ||
+      typeof rawReview["repoPath"] !== "string" || typeof rawReview["number"] !== "number" ||
+      (rawReview["role"] !== "review" && rawReview["role"] !== "plan" && rawReview["role"] !== "apply") ||
+      typeof rawReview["repoDisplay"] !== "string" || typeof rawReview["worktreePath"] !== "string" ||
+      typeof rawReview["url"] !== "string"
+    ) {
+      return reply.code(400).send({ error: "cwd and review metadata are required for review sessions." });
+    }
+    cwd = body["cwd"];
+    review = {
+      repoPath: rawReview["repoPath"],
+      number: rawReview["number"],
+      role: rawReview["role"],
+      repoDisplay: rawReview["repoDisplay"],
+      worktreePath: rawReview["worktreePath"],
+      url: rawReview["url"],
+    };
   } else {
     cwd = casualDir();
     await mkdir(cwd, { recursive: true });
@@ -403,19 +479,21 @@ app.post("/sessions", async (request, reply) => {
     cwd,
     sessionManager,
     modelRuntime,
-    customTools: [createAskUserTool()],
+    customTools: [createAskUserTool(), ...(kind === "review" && review !== undefined ? createReviewTools(review, () => session.sessionId) : [])],
   });
   const id = session.sessionId;
   const file = session.sessionFile ?? sessionManager.getSessionFile();
   if (file === undefined) throw new Error("New Pi session has no session file.");
   const now = Date.now();
+  const title = typeof body["title"] === "string" && body["title"].trim() !== "" ? body["title"].trim().slice(0, 120) : "New chat";
   const record: SessionRecord = {
     id,
     kind,
     projectId: kind === "project" && typeof body["projectId"] === "string" ? body["projectId"] : null,
+    ...(review === undefined ? {} : { review }),
     cwd,
     file,
-    title: "New chat",
+    title,
     createdAt: now,
     updatedAt: now,
   };
@@ -462,17 +540,21 @@ app.get("/sessions/:id/messages", async (request, reply) => {
   if (loaded === undefined) {
     // History is read straight from the Pi session file: no agent session spin-up.
     const history = readHistory(record);
-    return { messages: history.messages, cost: history.cost, isStreaming: false, context: diskContextUsage(record) };
+    return { messages: history.messages, cost: history.cost.cost, costEstimated: history.cost.estimated, isStreaming: false, context: diskContextUsage(record) };
   }
   const session = loaded.session;
-  const raw = session.messages;
+  // The in-progress assistant message lives outside session.messages until message_end.
+  const streaming = session.state.streamingMessage;
+  const raw = streaming === undefined ? session.messages : [...session.messages, streaming];
   const messages = raw
     .map((message) => projectMessage(message))
     .filter((message): message is ClientMessage => message !== undefined);
   const usage = session.getContextUsage();
+  const cost = sumCost(session.sessionManager.getEntries() as unknown[]);
   return {
     messages,
-    cost: sumCost(raw),
+    cost: cost.cost,
+    costEstimated: cost.estimated,
     isStreaming: session.isStreaming,
     context: usage === undefined ? null : { tokens: usage.tokens, percent: usage.percent, contextWindow: usage.contextWindow },
   };
@@ -550,7 +632,7 @@ app.patch("/sessions/:id", async (request, reply) => {
     delete record.archivedAt;
     changed = true;
   }
-  if (read && record.finishedAt !== undefined && record.finishedAt > (record.readAt ?? 0)) {
+  if (read && isUnread(record)) {
     record.readAt = Date.now();
     changed = true;
   }

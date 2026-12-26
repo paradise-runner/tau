@@ -8,8 +8,9 @@
 
 ## Navigation
 
-- **Bottom tab bar, two tabs: Casual · Projects (+ Settings gear).** Flat Tally-style bar: hairline top, square corners, thin active indicator, respect safe area.
+- **Bottom tab bar, three tabs: Casual · Reviews · Projects (+ Settings gear).** Flat Tally-style bar: hairline top, square corners, thin active indicator, respect safe area.
 - **Casual tab:** casual chat history list + new chat; opening a session is a full-screen chat.
+- **Reviews tab:** PR inbox from configured repo roots and forge adapters (GitHub/Forgejo/GitLab). Segments: Needs my review, My PRs, Others (collapsed). PR detail is pushed from the list; the Plan screen is pushed from PR detail. Reviews sessions open as a normal full-screen chat with a slim PR context bar. Plan is local with toggleable sections and draft replies; applying pushes commits and posts replies (own PRs only). See `docs/reviews.md`.
 - **Projects tab (inbox):** one scrolling list. Each project is a collapsible group holding its sessions, sorted by recent activity. Collapse state persists. Project row shows name, session count, add-session action.
 - **Chat screen:** pushed over the tab bar, full-screen, composer pinned to bottom. Files open as a sheet from the chat header.
-- **Desktop:** same two tabs become a persistent left rail (Casual, Projects inbox); chat in the center; Files panel on the right.
+- **Desktop:** same three tabs become a persistent left rail (Casual, Reviews, Projects); chat in the center; Files panel on the right.

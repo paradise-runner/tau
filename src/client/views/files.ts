@@ -29,6 +29,7 @@ export function filesHtml(): string {
   entering = false;
   const session = openSession(state.openSessionId);
   const project = state.projects.find((item) => item.id === session?.projectId);
+  const scopeName = session?.kind === "review" && session.review !== undefined ? `${session.review.repoDisplay}#${session.review.number}` : project?.name;
   const file = state.files.file;
   let body: string;
   if (state.files.error !== "") {
@@ -63,7 +64,7 @@ export function filesHtml(): string {
       .join("");
     body = `<div class="sheet-body">${up}${rows}${state.files.entries.length === 0 && up === "" ? `<p class="empty">Empty folder.</p>` : ""}</div>`;
   }
-  const title = file?.truncated === true ? "File (truncated)" : file !== null ? file.path : state.files.path === "" ? (project?.name ?? "Files") : state.files.path;
+  const title = file?.truncated === true ? "File (truncated)" : file !== null ? file.path : state.files.path === "" ? (scopeName ?? "Files") : state.files.path;
   return `<div class="sheet-backdrop${enterClass}${closeClass}" data-action="close-files"></div>
     <aside class="sheet${enterClass}${closeClass}">
       <header class="sheet-head"><div class="sheet-title"><span class="micro">Files</span><strong>${esc(title)}</strong></div><button class="chip" data-action="close-files">Done</button></header>

@@ -1,94 +1,39 @@
-export interface ModelInfo {
-  provider: string;
-  id: string;
-  name: string;
-  reasoning: boolean;
-}
+import type { ChatState, ClientBlock, ClientMessage, CommandInfo, ModelInfo, SessionInfo } from "../daemon.ts";
+import type { FileEntry } from "../files.ts";
+import type { Project } from "../projects.ts";
+import type {
+  Plan,
+  PlanSection,
+  PrDetailView,
+  PrView,
+  PublicReviewsConfig,
+  ReviewFinding,
+  ReviewRun,
+  ReviewRunView,
+  ReviewsSnapshot,
+  ReviewSessionMeta,
+  SentEntry,
+  WorktreeView,
+} from "../reviews.ts";
 
-export interface ChatState {
-  model: ModelInfo | null;
-  thinkingLevel: string;
-  thinkingLevels: string[];
-}
-
-export interface Project {
-  id: string;
-  name: string;
-  path: string;
-  createdAt: number;
-}
-
-export type SessionStatus = "done" | "waiting" | "error" | "stopped";
-
-export interface SessionInfo {
-  id: string;
-  kind: "casual" | "project";
-  projectId: string | null;
-  cwd: string;
-  title: string;
-  updatedAt: number;
-  archivedAt?: number;
-  status?: SessionStatus;
-  finishedAt?: number;
-  readAt?: number;
-  isStreaming?: boolean;
-}
-
-export type Block =
-  | { type: "text"; text: string }
-  | { type: "thinking"; text: string }
-  | { type: "toolCall"; id?: string; name: string; args: string }
-  | { type: "image"; data?: string; mimeType?: string };
-
-export interface AskOption {
-  value: string;
-  label: string;
-  detail?: string;
-}
-
-export interface AskQuestion {
-  id: string;
-  question: string;
-  detail?: string;
-  options: AskOption[];
-  multiple: boolean;
-}
-
-export interface AskRequest {
-  askId: string;
-  questions: AskQuestion[];
-}
-
-export interface Message {
-  role: "user" | "assistant" | "toolResult" | "other";
-  blocks: Block[];
-  toolName?: string;
-  toolCallId?: string;
-  details?: unknown;
-  isError?: boolean;
-  errorMessage?: string;
-  stopReason?: string;
-  timestamp?: number;
-}
-
-export interface FileEntry {
-  name: string;
-  path: string;
-  type: "file" | "dir";
-}
+export type { ChatState, CommandInfo, ModelInfo, SessionInfo };
+export type { ClientBlock as Block, ClientMessage as Message } from "../daemon.ts";
+export type { FileEntry } from "../files.ts";
+export type { ForgeSupport, ForgeStatus as ReviewForgeStatus, MergeMethod, PrComment as ReviewComment, PrThread as ReviewThread, RepoInfo as ReviewRepo } from "../forges.ts";
+export type { Project } from "../projects.ts";
+export type { Plan, PlanSection, ReviewFinding, ReviewRun, ReviewRunView, ReviewsSnapshot, ReviewSessionMeta, SentEntry, WorktreeView };
+export type { PrDetailView as PrDetail, PrView as ReviewPr, PublicReviewsConfig as ReviewsConfig } from "../reviews.ts";
+export type { RunState as ReviewRunState } from "../runState.ts";
+export type { SessionStatus } from "../status.ts";
+export type { WorktreeStatus } from "../worktrees.ts";
+export type { AskOption, AskQuestion, AskRequest } from "../askUserTool.ts";
 
 export interface MessagesResponse {
-  messages: Message[];
+  messages: ClientMessage[];
   isStreaming: boolean;
   cost?: number;
+  costEstimated?: boolean;
   context?: { tokens: number | null; percent: number | null; contextWindow: number } | null;
-}
-
-export interface CommandInfo {
-  name: string;
-  description: string;
-  argumentHint?: string;
-  source: string;
 }
 
 export function readCache<T>(key: string): T | null {
@@ -109,13 +54,14 @@ export function writeCache(key: string, value: unknown): void {
 }
 
 export const state = {
-  tab: "casual" as "casual" | "projects",
+  tab: "casual" as "casual" | "reviews" | "projects",
   projects: [] as Project[],
   sessions: [] as SessionInfo[],
   openSessionId: null as string | null,
-  messages: [] as Message[],
+  messages: [] as ClientMessage[],
   streaming: false,
   sessionCost: 0,
+  sessionCostEstimated: false,
   contextUsage: null as { tokens: number | null; percent: number | null; contextWindow: number } | null,
   live: { text: "", thinking: "", status: "", tool: "" },
   liveOpen: false,
@@ -128,6 +74,7 @@ export const state = {
   projectError: "",
   projectMissing: false,
   connected: true,
+  catchingUp: false,
   settingsOpen: false,
   search: "",
   autoArchiveDays: 0,
@@ -159,6 +106,23 @@ export const state = {
     error: "",
   },
   preview: { path: null as string | null, content: "", minimized: false, error: "", x: null as number | null, y: null as number | null },
+  reviews: {
+    snapshot: null as ReviewsSnapshot | null,
+    config: null as PublicReviewsConfig | null,
+    screen: "list" as "list" | "detail" | "plan",
+    open: null as { repoPath: string; number: number } | null,
+    detail: null as PrDetailView | null,
+    detailLoading: false,
+    loading: false,
+    refreshing: false,
+    search: "",
+    othersOpen: false,
+    worktrees: [] as WorktreeView[],
+    starting: null as { action: "review" | "plan" | "apply" | "regenerate"; key: string } | null,
+    mutating: null as { action: "approve" | "merge"; key: string } | null,
+    error: "",
+    notice: "",
+  },
 };
 
 

@@ -28,3 +28,15 @@ export function sessionsFile(): string {
 export function settingsFile(): string {
   return join(dataDir(), "settings.json");
 }
+
+export function reviewsFile(): string {
+  return join(dataDir(), "reviews.json");
+}
+
+export function worktreesDir(): string {
+  return join(tauDir(), "worktrees");
+}
+
+export function worktreesIndexFile(): string {
+  return join(dataDir(), "worktrees.json");
+}

@@ -314,7 +314,7 @@ export function slashMenuHtml(): string {
 export function chatHtml(): string {
   const session = openSession(state.openSessionId);
   if (session === undefined) return `<p class="empty">Session not found.</p>`;
-  const hasLive = state.live.text !== "" || state.live.thinking !== "";
+  const hasLive = state.streaming && (state.live.text !== "" || state.live.thinking !== "");
   const last = state.messages[state.messages.length - 1];
   const messages = hasLive && last?.role === "assistant" ? state.messages.slice(0, -1) : state.messages;
   const answered = answeredAskIds();
@@ -335,7 +335,15 @@ export function chatHtml(): string {
     }
   });
   flushGroup(true);
-  const filesButton = session.kind === "project" ? `<button class="chip" data-action="open-files">${icon("folder", "xs")}Files</button>` : "";
+  const filesButton = session.kind === "project" || session.kind === "review" ? `<button class="chip" data-action="open-files">${icon("folder", "xs")}Files</button>` : "";
+  const review = session.kind === "review" ? session.review : undefined;
+  const reviewRole = review?.role === "plan" ? "Plan" : review?.role === "apply" ? "Address" : "Review";
+  const reviewContext = review === undefined
+    ? ""
+    : `<div class="pr-context">
+        <span class="role">${reviewRole}</span>
+        <span class="t"><a href="${esc(review.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(review.repoDisplay)} #${review.number}</b></a> · <span class="mono-s">worktree ${esc(review.worktreePath.replace(/^.*\/\.tau\//, "~/.tau/"))}</span></span>
+      </div>`;
   const modelName = state.chatState.model?.name ?? "Default model";
   const thinking = state.chatState.thinkingLevel === "" ? "" : state.chatState.thinkingLevel;
   const barLevels = state.chatState.thinkingLevels.length > 0 ? state.chatState.thinkingLevels : ["off", "low", "medium", "high"];
@@ -379,8 +387,10 @@ export function chatHtml(): string {
       <div class="chat-head-main">
         ${titleHtml}
       </div>
+      ${state.catchingUp && state.connected ? `<span class="catchup" role="status" aria-live="polite"><span class="work-spinner" aria-hidden="true"></span>Catching up…</span>` : ""}
       ${filesButton}
     </header>
+    ${reviewContext}
     <div class="transcript" id="transcript" data-session="${esc(state.openSessionId ?? "")}">
       ${transcriptHtml}
       ${state.notice === "" ? "" : `<div class="notice">${esc(state.notice)}</div>`}
@@ -409,7 +419,7 @@ export function chatHtml(): string {
         </button>
         <div class="meta-right">
           ${state.streaming ? `<span class="work-spinner" role="status" aria-label="Agent working"></span>` : ""}
-          <span title="Session cost">${fmtCost(state.sessionCost)}</span>
+          <span title="${state.sessionCostEstimated ? "Estimated from model list prices; provider billing may differ" : "Session cost reported by provider"}">${fmtCost(state.sessionCost, state.sessionCostEstimated)}</span>
           <span class="${contextClass}" title="Context used">${contextLabel}</span>
         </div>
       </div>

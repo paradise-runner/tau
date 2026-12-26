@@ -5,7 +5,8 @@
 | `TAU_PORT` | `8604` | Web port |
 | `TAU_HOST` | `127.0.0.1` | Bind address (use `0.0.0.0` for LAN) |
 | `TAU_DAEMON_PORT` | `8605` | Internal session daemon port |
-| `TAU_DATA_DIR` | `~/.tau` | Projects, sessions, casual dir |
+| `TAU_DATA_DIR` | `~/.tau` | Projects, sessions, review state (`reviews.json`, `worktrees.json`, `worktrees/`) |
+| `TAU_FORGEJO_TOKEN` | — | Optional Forgejo access token fallback for localhost/LAN hosts; Settings → Reviews saves per-host tokens instead |
 
 ## Run in the background (macOS)
 
@@ -22,3 +23,10 @@ TAU_HOST=0.0.0.0 npm start
 ```
 
 Open `http://<this-machine-ip>:8604` from the phone. There is no login: anyone who can reach the port can use tau, so keep it on a trusted network and never expose it to the open internet. Requests are still rejected unless the `Host` header is a loopback, IP address, or `TAU_ALLOWED_HOST`, and any `Origin` matches it, which blocks DNS rebinding and cross-site browser attacks.
+
+
+## Reviews configuration
+
+Review roots (default `~/git`), Forgejo access tokens and host→forge overrides are edited in **Settings → Reviews** and stored in `~/.tau/reviews.json` (mode `0600`). Token values are write-only from the API. GitHub uses the `gh` CLI login; GitLab uses `glab`; Forgejo talks to the server's REST API directly (the installed `forgejo` binary is the server, not a client CLI).
+
+Review worktrees live under `~/.tau/worktrees`, one detached worktree per PR; cleanup and discard are in Settings → Reviews and PR detail.

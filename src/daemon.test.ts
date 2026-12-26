@@ -154,3 +154,111 @@ test("sessions archive, restore, and auto-archive past the configured threshold"
     if (daemon.exitCode === null) await stopDaemon(daemon);
   }
 });
+
+test("messages cost includes all usage entries and flags catalog estimates", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tau-daemon-"));
+  const port = await freePort();
+  let daemon = await startDaemon(dataDir, port);
+  try {
+    const create = async () =>
+      (await (
+        await fetch(`http://127.0.0.1:${port}/sessions`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ kind: "casual" }),
+        })
+      ).json()) as { id: string; file: string; cwd: string };
+    const estimated = await create();
+    const reported = await create();
+    await stopDaemon(daemon);
+    const usage = (total: number, totalFromProvider: boolean) => ({
+      input: 1,
+      output: 1,
+      cacheRead: 0,
+      cacheWrite: 0,
+      totalTokens: 2,
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total, totalFromProvider },
+    });
+    const sessionFile = (record: { id: string; cwd: string }, entries: unknown[]) =>
+      [
+        JSON.stringify({ type: "session", version: 3, id: record.id, timestamp: "2026-01-01T00:00:00.000Z", cwd: record.cwd }),
+        ...entries.map((entry, index) =>
+          JSON.stringify({ ...(entry as Record<string, unknown>), id: `e${index}`, parentId: index === 0 ? null : `e${index - 1}`, timestamp: "2026-01-01T00:00:00.000Z" }),
+        ),
+      ].join("\n") + "\n";
+    const assistant = (total: number, totalFromProvider: boolean) => ({
+      type: "message",
+      message: {
+        role: "assistant",
+        content: [],
+        api: "openai-completions",
+        provider: "deepseek",
+        model: "deepseek-flash",
+        usage: usage(total, totalFromProvider),
+        stopReason: "stop",
+        timestamp: 1,
+      },
+    });
+    await writeFile(
+      estimated.file,
+      sessionFile(estimated, [
+        assistant(0.3, false),
+        { type: "usage", kind: "cache_warm", provider: "deepseek", model: "deepseek-flash", usage: usage(0.4, true) },
+      ]),
+    );
+    await writeFile(reported.file, sessionFile(reported, [assistant(0.5, true)]));
+    daemon = await startDaemon(dataDir, port);
+
+    const estimateBody = (await (
+      await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(estimated.id)}/messages`)
+    ).json()) as { cost: number; costEstimated: boolean };
+    assert.equal(estimateBody.cost, 0.7);
+    assert.equal(estimateBody.costEstimated, true);
+
+    const reportedBody = (await (
+      await fetch(`http://127.0.0.1:${port}/sessions/${encodeURIComponent(reported.id)}/messages`)
+    ).json()) as { cost: number; costEstimated: boolean };
+    assert.equal(reportedBody.cost, 0.5);
+    assert.equal(reportedBody.costEstimated, false);
+  } finally {
+    if (daemon.exitCode === null) await stopDaemon(daemon);
+  }
+});
+
+test("review sessions keep their PR metadata across restart and validate creation", async () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "tau-daemon-review-"));
+  const worktree = mkdtempSync(join(tmpdir(), "tau-daemon-review-wt-"));
+  const port = await freePort();
+  let daemon = await startDaemon(dataDir, port);
+  try {
+    const base = `http://127.0.0.1:${port}`;
+    const missing = await fetch(`${base}/sessions`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind: "review", cwd: worktree }),
+    });
+    assert.equal(missing.status, 400);
+
+    const review = { repoPath: "/tmp/repo", number: 12, role: "plan", repoDisplay: "o/r", worktreePath: worktree, url: "https://example.test/pull/12" };
+    const created = (await (
+      await fetch(`${base}/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ kind: "review", cwd: worktree, review, title: "Plan — o/r#12" }),
+      })
+    ).json()) as { id: string; kind: string; review: typeof review; title: string; file: string };
+    assert.equal(created.kind, "review");
+    assert.deepEqual(created.review, review);
+    assert.equal(created.title, "Plan — o/r#12");
+    await writeFile(created.file, "");
+
+    await stopDaemon(daemon);
+    daemon = await startDaemon(dataDir, port);
+    const list = (await (await fetch(`${base}/sessions`)).json()) as Array<{ id: string; kind: string; review?: typeof review }>;
+    const persisted = list.find((session) => session.id === created.id);
+    assert.equal(persisted?.kind, "review");
+    assert.deepEqual(persisted?.review, review);
+  } finally {
+    if (daemon.exitCode === null) await stopDaemon(daemon);
+  }
+});

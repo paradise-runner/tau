@@ -7,6 +7,30 @@ import { WebSocket, WebSocketServer } from "ws";
 import { hostAllowed, originAllowed } from "./auth.ts";
 import { listFiles, readTextFile, writeTextFile } from "./files.ts";
 import { addProject, expandHome, getProject, listProjects, removeProject } from "./projects.ts";
+import {
+  approvePr,
+  cleanupAllWorktrees,
+  discardPrWorktree,
+  getConfigPublic,
+  getPrDetail,
+  getSnapshot,
+  getWorktreesView,
+  initReviews,
+  internalCompletePlan,
+  internalPush,
+  internalReply,
+  internalResolve,
+  internalSubmitPlan,
+  internalThreads,
+  markReviewSettled,
+  mergePr,
+  refreshReviews,
+  resolveWorktreeRoot,
+  startReviewSession,
+  submitReviewResult,
+  togglePlan,
+  updateConfig,
+} from "./reviews.ts";
 
 const port = Number(process.env["TAU_PORT"] ?? 8604);
 const host = process.env["TAU_HOST"] ?? "127.0.0.1";
@@ -17,6 +41,16 @@ const bodyLimit = 16 * 1024 * 1024;
 
 const app = Fastify({ logger: { level: "warn" }, bodyLimit });
 const browserSockets = new Set<WebSocket>();
+
+function broadcast(message: unknown): void {
+  const data = JSON.stringify(message);
+  for (const client of browserSockets) {
+    if (client.readyState === 1) client.send(data);
+  }
+}
+
+initReviews(() => broadcast({ type: "reviews_changed" }));
+
 
 app.addHook("onRequest", async (request, reply) => {
   const hostHeader = request.headers.host;
@@ -30,7 +64,8 @@ async function daemonJson(path: string, init?: RequestInit): Promise<unknown> {
   try {
     response = await fetch(`${daemonBase}${path}`, {
       ...init,
-      headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+      // Fastify rejects empty bodies labelled application/json, so only send the header with a body.
+      headers: { ...(init?.body === undefined ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) },
     });
   } catch {
     throw Object.assign(new Error("Session daemon is not running."), { statusCode: 502 });
@@ -242,6 +277,180 @@ app.get("/api/dirs", async (request) => {
     .slice(0, 12)
     .map((name) => tildePath(join(dir, name)));
   return { dirs };
+});
+
+
+// --- reviews ---
+
+function repoNumber(body: Record<string, unknown>): { repoPath: string; number: number } {
+  const repoPath = typeof body["repoPath"] === "string" ? body["repoPath"] : "";
+  const number = typeof body["number"] === "number" ? body["number"] : Number(body["number"]);
+  if (repoPath === "" || !Number.isInteger(number) || number <= 0) {
+    throw Object.assign(new Error("repoPath and a positive PR number are required."), { statusCode: 400 });
+  }
+  return { repoPath, number };
+}
+
+app.get("/api/reviews", async () => ({ snapshot: await getSnapshot(), config: await getConfigPublic() }));
+
+app.post("/api/reviews/refresh", async () => {
+  void refreshReviews();
+  const snapshot = await getSnapshot();
+  return { snapshot };
+});
+
+app.patch("/api/reviews/config", async (request) => {
+  const config = await updateConfig((request.body ?? {}) as Record<string, unknown>);
+  return { config };
+});
+
+app.get("/api/reviews/pr", async (request, reply) => {
+  const query = request.query as Record<string, unknown>;
+  const repoPath = typeof query["repoPath"] === "string" ? query["repoPath"] : "";
+  const number = typeof query["number"] === "string" ? Number(query["number"]) : Number.NaN;
+  if (repoPath === "" || !Number.isInteger(number) || number <= 0) {
+    return fail(reply, "repoPath and a positive PR number are required.");
+  }
+  return getPrDetail(repoPath, number);
+});
+
+app.post("/api/reviews/approve", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  return approvePr(repoPath, number, body["expectedHeadSha"]);
+});
+
+app.post("/api/reviews/merge", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  return mergePr(repoPath, number, body["expectedHeadSha"], body["method"]);
+});
+
+app.patch("/api/reviews/plan", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const plan = await togglePlan(repoPath, number, body["selected"]);
+  return { plan };
+});
+
+app.post("/api/reviews/sessions", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const action = body["action"];
+  if (action !== "review" && action !== "plan" && action !== "apply" && action !== "regenerate") {
+    throw Object.assign(new Error("action must be review, plan, apply or regenerate."), { statusCode: 400 });
+  }
+  return startReviewSession(repoPath, number, action);
+});
+
+app.get("/api/reviews/worktrees", async () => ({ worktrees: await getWorktreesView() }));
+
+app.post("/api/reviews/worktrees/discard", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  return discardPrWorktree(repoPath, number);
+});
+
+app.post("/api/reviews/worktrees/cleanup", async () => cleanupAllWorktrees());
+
+// Review session files (worktree-scoped; never escapes the tau worktree directory).
+async function worktreeRootFrom(query: Record<string, unknown>): Promise<string> {
+  const repoPath = typeof query["repoPath"] === "string" ? query["repoPath"] : "";
+  const number = typeof query["number"] === "string" ? Number(query["number"]) : Number(query["number"]);
+  if (repoPath === "" || !Number.isInteger(number) || number <= 0) {
+    throw Object.assign(new Error("repoPath and a positive PR number are required."), { statusCode: 400 });
+  }
+  return resolveWorktreeRoot(repoPath, number);
+}
+
+app.get("/api/reviews/worktree/files", async (request) => {
+  const query = request.query as Record<string, unknown>;
+  const root = await worktreeRootFrom(query);
+  return { entries: await listFiles(root, queryString(request, "path")) };
+});
+
+app.get("/api/reviews/worktree/file", async (request) => {
+  const query = request.query as Record<string, unknown>;
+  const root = await worktreeRootFrom(query);
+  return readTextFile(root, queryString(request, "path"));
+});
+
+app.put("/api/reviews/worktree/file", async (request) => {
+  const query = request.query as Record<string, unknown>;
+  const root = await worktreeRootFrom(query);
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  if (typeof body["path"] !== "string" || typeof body["content"] !== "string") {
+    throw Object.assign(new Error("Path and content are required."), { statusCode: 400 });
+  }
+  await writeTextFile(root, body["path"], body["content"]);
+  return { ok: true };
+});
+
+// Internal tool endpoints called by the session daemon (review tools).
+app.get("/api/reviews/internal/threads", async (request) => {
+  const query = request.query as Record<string, unknown>;
+  const repoPath = typeof query["repoPath"] === "string" ? query["repoPath"] : "";
+  const number = Number(query["number"]);
+  if (repoPath === "" || !Number.isInteger(number) || number <= 0) throw Object.assign(new Error("repoPath and a positive PR number are required."), { statusCode: 400 });
+  return internalThreads(repoPath, number);
+});
+
+app.post("/api/reviews/internal/plan", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const sessionId = typeof body["sessionId"] === "string" ? body["sessionId"] : undefined;
+  return internalSubmitPlan(repoPath, number, sessionId, body["sections"]);
+});
+
+app.post("/api/reviews/internal/complete", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  return internalCompletePlan(repoPath, number, body["sections"]);
+});
+
+app.post("/api/reviews/internal/reply", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const threadId = typeof body["threadId"] === "string" ? body["threadId"] : "";
+  const text = typeof body["body"] === "string" ? body["body"] : "";
+  if (threadId === "" || text.trim() === "") throw Object.assign(new Error("threadId and body are required."), { statusCode: 400 });
+  return internalReply(repoPath, number, threadId, text);
+});
+
+app.post("/api/reviews/internal/resolve", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const threadId = typeof body["threadId"] === "string" ? body["threadId"] : "";
+  if (threadId === "") throw Object.assign(new Error("threadId is required."), { statusCode: 400 });
+  return internalResolve(repoPath, number, threadId);
+});
+
+app.post("/api/reviews/internal/push", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  return internalPush(repoPath, number);
+});
+
+app.post("/api/reviews/internal/review-result", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const sessionId = typeof body["sessionId"] === "string" ? body["sessionId"] : undefined;
+  return submitReviewResult(repoPath, number, sessionId, body["summary"], body["findings"]);
+});
+
+app.post("/api/reviews/internal/session-settled", async (request) => {
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const { repoPath, number } = repoNumber(body);
+  const sessionId = typeof body["sessionId"] === "string" ? body["sessionId"] : "";
+  const status = typeof body["status"] === "string" ? body["status"] : "done";
+  if (sessionId === "") throw Object.assign(new Error("sessionId is required."), { statusCode: 400 });
+  return markReviewSettled({
+    repoPath,
+    number,
+    sessionId,
+    status,
+    ...(typeof body["finishedAt"] === "number" ? { finishedAt: body["finishedAt"] } : {}),
+  });
 });
 
 // --- static client ---

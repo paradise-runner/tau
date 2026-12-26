@@ -1,4 +1,5 @@
 import { isSvgPath, normalizeSvgPath, svgPathFromToolArgs } from "../svg.ts";
+import { isUnread } from "../runState.ts";
 import {
   applyTheme,
   blocksText,
@@ -25,14 +26,19 @@ import {
   type Message,
   type MessagesResponse,
   type ModelInfo,
+  type PrDetail,
   type Project,
+  type ReviewsConfig,
+  type ReviewsSnapshot,
   type SessionInfo,
+  type WorktreeView,
 } from "./state.ts";
 import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
 import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
 import { casualTabHtml, pathSuggestHtml, projectsTabHtml, sessionsInScope } from "./views/list.ts";
 import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
 import { settingsHtml } from "./views/settings.ts";
+import { reviewUnseenCount, reviewsViewHtml } from "./views/reviews.ts";
 
 function schedulePathSuggestions(): void {
   if (pathSuggestTimer !== null) clearTimeout(pathSuggestTimer);
@@ -94,6 +100,7 @@ function cacheMessages(id: string, messages: Message[]): void {
 function dropCachedMessages(id: string): void {
   localStorage.removeItem(`tau.cache.messages.${id}`);
   localStorage.removeItem(`tau.cache.cost.${id}`);
+  localStorage.removeItem(`tau.cache.costEstimated.${id}`);
   localStorage.removeItem(`tau.preview.${id}`);
   localStorage.removeItem(`tau.scroll.${id}`);
   const index = readCache<string[]>(MESSAGE_CACHE_INDEX) ?? [];
@@ -133,10 +140,21 @@ let pathSuggestTimer: number | null = null;
 
 const root = document.getElementById("app") as HTMLElement;
 
+// iOS Safari leaves the layout viewport behind the keyboard; size the chat to the visual viewport so the composer stays above it.
+function syncVisualViewport(): void {
+  const viewport = window.visualViewport;
+  if (viewport === null) return;
+  document.documentElement.style.setProperty("--vvh", `${viewport.height}px`);
+  document.documentElement.style.setProperty("--vvt", `${viewport.offsetTop}px`);
+}
+window.visualViewport?.addEventListener("resize", syncVisualViewport);
+window.visualViewport?.addEventListener("scroll", syncVisualViewport);
+syncVisualViewport();
+
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { ...(init?.body === undefined ? {} : { "content-type": "application/json" }), ...(init?.headers ?? {}) },
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
@@ -153,6 +171,10 @@ function errorMessage(error: unknown): string {
 function saveLocation(): void {
   saveScrollNow();
   writeCache("tau.location", { tab: state.tab, sessionId: state.openSessionId });
+}
+
+function saveReviewsLocation(): void {
+  writeCache("tau.reviewsLocation", { open: state.reviews.open, screen: state.reviews.screen });
 }
 
 
@@ -371,7 +393,8 @@ function render(): void {
   const selectionStart = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionStart : null;
   const selectionEnd = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionEnd : null;
   const chatOpen = state.openSessionId !== null;
-  const viewKey = state.settingsOpen ? "settings" : chatOpen ? "chat" : state.tab;
+  const reviewsKey = `reviews-${state.reviews.screen}:${state.reviews.open?.repoPath ?? ""}#${state.reviews.open?.number ?? ""}`;
+  const viewKey = state.settingsOpen ? "settings" : chatOpen ? "chat" : state.tab === "reviews" ? reviewsKey : state.tab;
   const mainScrollTop = root.querySelector<HTMLElement>(".main")?.scrollTop ?? 0;
   const prevSettings = root.querySelector(".chat.settings") !== null;
   const settingsScrollTop = prevSettings ? root.querySelector<HTMLElement>(".chat.settings .transcript")?.scrollTop ?? 0 : 0;
@@ -388,11 +411,14 @@ function render(): void {
       ? chatHtml()
       : state.tab === "casual"
         ? casualTabHtml()
-        : projectsTabHtml();
+        : state.tab === "reviews"
+          ? reviewsViewHtml()
+          : projectsTabHtml();
   const banner = state.connected ? "" : `<div class="conn-banner">Reconnecting…</div>`;
   root.innerHTML = `${banner}<div class="shell ${state.settingsOpen ? "settings-open" : chatOpen ? "chat-open" : ""}">
     <nav class="rail">
       <button class="tab ${!state.settingsOpen && state.tab === "casual" ? "active" : ""}" data-action="tab" data-tab="casual">${icon("chat", "sm")}Casual</button>
+      <button class="tab ${!state.settingsOpen && state.tab === "reviews" ? "active" : ""}" data-action="tab" data-tab="reviews">${icon("review", "sm")}Reviews${reviewUnseenCount() > 0 ? `<span class="tab-badge">${reviewUnseenCount()}</span>` : ""}</button>
       <button class="tab ${!state.settingsOpen && state.tab === "projects" ? "active" : ""}" data-action="tab" data-tab="projects">${icon("folder", "sm")}Projects</button>
       <button class="tab settings-tab ${state.settingsOpen ? "active" : ""}" data-action="open-settings" aria-label="Settings">${icon("settings", "sm")}<span class="tab-label">Settings</span></button>
     </nav>
@@ -420,7 +446,7 @@ function render(): void {
     }
   }
   const mainAfter = root.querySelector<HTMLElement>(".main");
-  if (mainAfter !== null && viewKey === lastRenderedView && (viewKey === "casual" || viewKey === "projects")) {
+  if (mainAfter !== null && viewKey === lastRenderedView && (viewKey === "casual" || viewKey === "projects" || viewKey.startsWith("reviews-"))) {
     mainAfter.scrollTop = mainScrollTop;
   }
   lastRenderedView = viewKey;
@@ -510,9 +536,174 @@ async function refreshSessions(): Promise<void> {
   }
 }
 
+function reviewsVisible(): boolean {
+  return state.tab === "reviews" && !state.settingsOpen && state.openSessionId === null;
+}
+
+async function refreshReviews(): Promise<void> {
+  try {
+    const result = await api<{ snapshot: ReviewsSnapshot; config: ReviewsConfig }>("/api/reviews");
+    state.reviews.snapshot = result.snapshot;
+    state.reviews.config = result.config;
+    state.reviews.refreshing = result.snapshot.refreshing;
+    state.reviews.error = "";
+    writeCache("tau.cache.reviews", result.snapshot);
+  } catch (error) {
+    state.reviews.error = errorMessage(error);
+  }
+  if (reviewsVisible() || state.settingsOpen) render();
+}
+
+async function refreshReviewsNow(): Promise<void> {
+  try {
+    const result = await api<{ snapshot: ReviewsSnapshot }>("/api/reviews/refresh", { method: "POST" });
+    if (result.snapshot !== undefined) {
+      state.reviews.snapshot = result.snapshot;
+      state.reviews.refreshing = result.snapshot.refreshing;
+    }
+    state.reviews.error = "";
+  } catch (error) {
+    state.reviews.error = errorMessage(error);
+  }
+  if (reviewsVisible() || state.settingsOpen) render();
+}
+
+const REVIEW_STALE_MS = 5 * 60_000;
+
+async function loadReviews(force = false): Promise<void> {
+  await refreshReviews();
+  const snapshot = state.reviews.snapshot;
+  const stale = force || snapshot === null || snapshot.updatedAt === 0 || Date.now() - snapshot.updatedAt > REVIEW_STALE_MS;
+  if (stale && snapshot?.refreshing !== true) await refreshReviewsNow();
+}
+
+async function refreshWorktrees(): Promise<void> {
+  try {
+    const result = await api<{ worktrees: WorktreeView[] }>("/api/reviews/worktrees");
+    state.reviews.worktrees = result.worktrees;
+    if (state.settingsOpen) render();
+  } catch {
+    // Worktree list is optional for settings; the PR detail still reports its own worktree.
+  }
+}
+
+async function refreshPrDetail(silent = false): Promise<void> {
+  const open = state.reviews.open;
+  if (open === null) return;
+  if (!silent) {
+    state.reviews.detailLoading = true;
+    if (reviewsVisible()) render();
+  }
+  try {
+    const detail = await api<PrDetail>(`/api/reviews/pr?repoPath=${encodeURIComponent(open.repoPath)}&number=${open.number}`);
+    const current = state.reviews.open;
+    if (current === null || current.repoPath !== open.repoPath || current.number !== open.number) return;
+    state.reviews.detail = detail;
+    state.reviews.notice = "";
+  } catch (error) {
+    state.reviews.notice = errorMessage(error);
+  }
+  state.reviews.detailLoading = false;
+  if (reviewsVisible()) render();
+}
+
+async function openPr(repoPath: string, number: number): Promise<void> {
+  const update = (): void => {
+    state.reviews.open = { repoPath, number };
+    state.reviews.screen = "detail";
+    state.reviews.detail = null;
+    state.reviews.detailLoading = true;
+    state.reviews.notice = "";
+    saveReviewsLocation();
+    render();
+  };
+  await withViewTransition("push", update);
+  await refreshPrDetail(true);
+  void refreshReviews();
+  void refreshSessions();
+}
+
+async function startReviewFlow(action: "review" | "plan" | "apply" | "regenerate", repoPath: string, number: number): Promise<void> {
+  const key = `${repoPath}#${number}`;
+  state.reviews.notice = "";
+  state.reviews.starting = { action, key };
+  // Reviews, planning and addressing all run in the background; nothing opens chat.
+  // Planning switches to the Plan screen so the toggle interface shows the run state.
+  if (action === "plan" || action === "regenerate") {
+    if (state.reviews.screen !== "plan") {
+      withViewTransition("push", () => {
+        state.reviews.screen = "plan";
+        saveReviewsLocation();
+        render();
+      });
+    } else if (reviewsVisible()) {
+      render();
+    }
+  } else if (reviewsVisible()) {
+    render();
+  }
+  try {
+    await api<{ sessionId: string }>("/api/reviews/sessions", {
+      method: "POST",
+      body: JSON.stringify({ repoPath, number, action }),
+    });
+    await refreshSessions();
+    await refreshPrDetail(true);
+    await refreshReviews();
+    if (reviewsVisible()) render();
+  } catch (error) {
+    // Re-sync first: an error like "No plan sections selected" often means the page was stale.
+    await refreshPrDetail(true).catch(() => undefined);
+    state.reviews.notice = errorMessage(error);
+    await refreshReviews();
+    if (reviewsVisible()) render();
+  } finally {
+    state.reviews.starting = null;
+    if (reviewsVisible() && state.openSessionId === null) render();
+  }
+}
+
+async function decidePr(action: "approve" | "merge", repoPath: string, number: number): Promise<void> {
+  const pr = state.reviews.detail?.pr;
+  if (pr === undefined) return;
+  let method: string | undefined;
+  if (action === "approve") {
+    if (!confirm(`Approve ${pr.repoDisplay}#${number} "${pr.title}"?`)) return;
+  } else {
+    const methods = pr.mergeMethods !== undefined && pr.mergeMethods.length > 0 ? pr.mergeMethods : ["merge"];
+    method = (document.getElementById("merge-method") as HTMLSelectElement | null)?.value ?? methods[0] ?? "merge";
+    const label = method === "squash" ? "squash" : method === "rebase" ? "rebase" : "merge commit";
+    if (!confirm(`Merge ${pr.repoDisplay}#${number} into ${pr.baseRefName} using ${label} (${pr.headSha.slice(0, 7)})?`)) return;
+  }
+  const key = `${repoPath}#${number}`;
+  state.reviews.mutating = { action, key };
+  state.reviews.notice = "";
+  if (reviewsVisible()) render();
+  try {
+    await api(action === "approve" ? "/api/reviews/approve" : "/api/reviews/merge", {
+      method: "POST",
+      body: JSON.stringify(action === "approve"
+        ? { repoPath, number, expectedHeadSha: pr.headSha }
+        : { repoPath, number, expectedHeadSha: pr.headSha, method }),
+    });
+    await refreshPrDetail(true);
+    state.reviews.notice = action === "approve" ? "Approved." : "Merged.";
+    await refreshReviews();
+    if (reviewsVisible()) render();
+  } catch (error) {
+    await refreshPrDetail(true).catch(() => undefined);
+    state.reviews.notice = errorMessage(error);
+    await refreshReviews();
+    if (reviewsVisible()) render();
+  } finally {
+    state.reviews.mutating = null;
+    if (reviewsVisible() && state.openSessionId === null) render();
+  }
+}
+
 async function markRead(id: string, force = false): Promise<void> {
   const session = openSession(id);
-  if (!force && (session === undefined || session.finishedAt === undefined || session.finishedAt <= (session.readAt ?? 0))) return;
+  if (!force && (session === undefined || !isUnread(session))) return;
   if (session !== undefined) session.readAt = Date.now();
   await api(`/api/sessions/${encodeURIComponent(id)}`, {
     method: "PATCH",
@@ -564,12 +755,15 @@ async function refreshMessages(): Promise<void> {
   try {
     const result = await api<MessagesResponse>(`/api/sessions/${encodeURIComponent(id)}/messages`);
     if (state.openSessionId !== id || requestId !== messagesRequestId) return;
+    state.catchingUp = false;
     state.messages = result.messages;
     state.streaming = result.isStreaming;
     state.sessionCost = typeof result.cost === "number" ? result.cost : 0;
+    state.sessionCostEstimated = result.costEstimated === true;
     state.contextUsage = result.context ?? null;
     cacheMessages(id, result.messages);
     writeCache(`tau.cache.cost.${id}`, state.sessionCost);
+    writeCache(`tau.cache.costEstimated.${id}`, state.sessionCostEstimated);
     const last = result.messages[result.messages.length - 1];
     if (result.isStreaming && last?.role === "assistant" && last.stopReason !== "toolUse") {
       state.live.text = blocksText(last.blocks);
@@ -579,10 +773,11 @@ async function refreshMessages(): Promise<void> {
         .join("\n");
       state.messages = result.messages.slice(0, -1);
     }
-    state.live.status = result.isStreaming ? "Working" : "";
-    if (!result.isStreaming) state.live.tool = "";
+    if (result.isStreaming) state.live.status = "Working";
+    else state.live = { text: "", thinking: "", status: "", tool: "" };
     updateChat();
   } catch (error) {
+    if (state.openSessionId === id && requestId === messagesRequestId) state.catchingUp = false;
     state.notice = errorMessage(error);
     updateChat();
   }
@@ -706,6 +901,7 @@ async function openChat(id: string, animate = true): Promise<void> {
   const savedScroll = readSavedScroll(id);
   const update = (): void => {
     state.openSessionId = id;
+    state.catchingUp = true;
     state.selecting = null;
     stickToBottom = savedScroll === null || savedScroll.stick;
     pendingScrollRestore = savedScroll !== null && !savedScroll.stick ? { id, top: savedScroll.top } : null;
@@ -713,6 +909,7 @@ async function openChat(id: string, animate = true): Promise<void> {
     state.messages = readCache<Message[]>(`tau.cache.messages.${id}`) ?? [];
     state.streaming = false;
     state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
+    state.sessionCostEstimated = readCache<boolean>(`tau.cache.costEstimated.${id}`) ?? true;
     state.contextUsage = null;
     state.live = { text: "", thinking: "", status: "", tool: "" };
     state.liveOpen = false;
@@ -732,9 +929,11 @@ async function openChat(id: string, animate = true): Promise<void> {
     state.picker = { open: false, search: "", models: state.picker.models, loaded: state.picker.loaded, error: "" };
     state.files = { open: false, path: "", entries: [], file: null, error: "" };
     const savedPreview = readCache<Partial<SavedPreview>>(`tau.preview.${id}`);
-    const savedProject = state.projects.find((project) => project.id === openSession(id)?.projectId);
+    const openedSession = openSession(id);
+    const savedProject = state.projects.find((project) => project.id === openedSession?.projectId);
+    const savedRoot = savedProject?.path ?? (openedSession?.kind === "review" ? openedSession.review?.worktreePath : undefined);
     const restoredPath = savedPreview !== null && typeof savedPreview.path === "string"
-      ? normalizeSvgPath(savedPreview.path, savedProject?.path)
+      ? normalizeSvgPath(savedPreview.path, savedRoot)
       : null;
     if (savedPreview !== null && restoredPath !== null) {
       state.preview = {
@@ -856,13 +1055,35 @@ async function sendPrompt(): Promise<void> {
   }
 }
 
+interface FilesScope {
+  kind: "project" | "review";
+  url(kind: "files" | "file", path: string): string;
+  root?: string;
+}
+
+function filesScopeFor(session: SessionInfo | undefined): FilesScope | undefined {
+  if (session === undefined) return undefined;
+  if (session.kind === "project" && session.projectId != null) {
+    const id = encodeURIComponent(session.projectId);
+    return { kind: "project", url: (kind, path) => `/api/projects/${id}/${kind}?path=${encodeURIComponent(path)}` };
+  }
+  if (session.kind === "review" && session.review !== undefined) {
+    const base = `repoPath=${encodeURIComponent(session.review.repoPath)}&number=${session.review.number}`;
+    return {
+      kind: "review",
+      url: (kind, path) => `/api/reviews/worktree/${kind}?${base}&path=${encodeURIComponent(path)}`,
+      root: session.review.worktreePath,
+    };
+  }
+  return undefined;
+}
+
 async function loadDir(path: string): Promise<void> {
   const session = openSession(state.openSessionId);
-  if (session?.projectId == null) return;
+  const scope = filesScopeFor(session);
+  if (scope === undefined) return;
   try {
-    const result = await api<{ entries: FileEntry[] }>(
-      `/api/projects/${encodeURIComponent(session.projectId)}/files?path=${encodeURIComponent(path)}`,
-    );
+    const result = await api<{ entries: FileEntry[] }>(scope.url("files", path));
     state.files.path = path;
     state.files.entries = result.entries;
     state.files.file = null;
@@ -875,11 +1096,10 @@ async function loadDir(path: string): Promise<void> {
 
 async function openFile(path: string): Promise<void> {
   const session = openSession(state.openSessionId);
-  if (session?.projectId == null) return;
+  const scope = filesScopeFor(session);
+  if (scope === undefined) return;
   try {
-    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(
-      `/api/projects/${encodeURIComponent(session.projectId)}/file?path=${encodeURIComponent(path)}`,
-    );
+    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(scope.url("file", path));
     state.files.file = { path, ...result, dirty: false };
     state.files.error = "";
   } catch (error) {
@@ -890,10 +1110,11 @@ async function openFile(path: string): Promise<void> {
 
 async function saveFile(): Promise<void> {
   const session = openSession(state.openSessionId);
+  const scope = filesScopeFor(session);
   const file = state.files.file;
-  if (session?.projectId == null || file === null) return;
+  if (scope === undefined || file === null) return;
   try {
-    await api(`/api/projects/${encodeURIComponent(session.projectId)}/file`, {
+    await api(scope.url("file", file.path), {
       method: "PUT",
       body: JSON.stringify({ path: file.path, content: file.content }),
     });
@@ -907,12 +1128,11 @@ async function saveFile(): Promise<void> {
 
 async function refreshOpenSvg(): Promise<void> {
   const session = openSession(state.openSessionId);
+  const scope = filesScopeFor(session);
   const file = state.files.file;
-  if (session?.projectId == null || file === null || file.dirty || !isSvgPath(file.path)) return;
+  if (scope === undefined || file === null || file.dirty || !isSvgPath(file.path)) return;
   try {
-    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(
-      `/api/projects/${encodeURIComponent(session.projectId)}/file?path=${encodeURIComponent(file.path)}`,
-    );
+    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(scope.url("file", file.path));
     const current = state.files.file;
     if (current === null || current.path !== file.path || current.dirty) return;
     if (result.content === current.content && result.truncated === current.truncated && result.binary === current.binary) return;
@@ -928,17 +1148,17 @@ async function refreshOpenSvg(): Promise<void> {
 
 function openProjectPath(): string | undefined {
   const session = openSession(state.openSessionId);
+  if (session?.kind === "review" && session.review !== undefined) return session.review.worktreePath;
   return state.projects.find((project) => project.id === session?.projectId)?.path;
 }
 
 async function refreshPreview(): Promise<void> {
   const preview = state.preview;
   const session = openSession(state.openSessionId);
-  if (preview.path === null || session?.projectId == null) return;
+  const scope = filesScopeFor(session);
+  if (preview.path === null || scope === undefined) return;
   try {
-    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(
-      `/api/projects/${encodeURIComponent(session.projectId)}/file?path=${encodeURIComponent(preview.path)}`,
-    );
+    const result = await api<{ content: string; truncated: boolean; binary: boolean }>(scope.url("file", preview.path));
     if (state.preview.path !== preview.path) return;
     const nextContent = result.binary ? "" : result.content;
     const nextError = result.binary ? "Binary file — not shown." : "";
@@ -969,6 +1189,15 @@ function handleSocketMessage(raw: string): void {
   }
   if (message["type"] === "sessions_changed") {
     void refreshSessions();
+    return;
+  }
+  if (message["type"] === "reviews_changed") {
+    void refreshReviews().then(() => {
+      if (state.tab === "reviews" && state.openSessionId === null && !state.settingsOpen && state.reviews.open !== null) {
+        void refreshPrDetail(true);
+      }
+    });
+    if (state.settingsOpen) void refreshWorktrees();
     return;
   }
   if (message["type"] !== "session_event" || message["sessionId"] !== state.openSessionId) return;
@@ -1092,6 +1321,11 @@ function connectSocket(): void {
     const wasDisconnected = !state.connected;
     state.connected = true;
     void refreshSessions();
+    // Events missed while the socket was frozen (e.g. iOS background) are not replayed.
+    void refreshReviews().then(() => {
+      if (state.reviews.open !== null) void refreshPrDetail(true);
+    });
+    if (wasDisconnected && state.settingsOpen) void refreshWorktrees();
     if (state.openSessionId !== null) void refreshMessages();
     if (wasDisconnected) updateChat();
   };
@@ -1113,6 +1347,10 @@ function reconnectNow(): void {
   if (reconnectTimer !== null) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
+  }
+  if (state.openSessionId !== null && !state.catchingUp) {
+    state.catchingUp = true;
+    updateChat();
   }
   const previous = socket;
   socket = null;
@@ -1150,7 +1388,8 @@ root.addEventListener("click", (event) => {
   const action = target.dataset["action"];
   const id = target.dataset["id"] ?? "";
   if (action === "tab") {
-    const next = target.dataset["tab"] === "projects" ? "projects" : "casual";
+    const rawTab = target.dataset["tab"];
+    const next = rawTab === "projects" ? "projects" : rawTab === "reviews" ? "reviews" : "casual";
     const leaving = state.openSessionId !== null || state.settingsOpen;
     const update = (): void => {
       state.tab = next;
@@ -1163,6 +1402,135 @@ root.addEventListener("click", (event) => {
     };
     if (leaving || next !== state.tab) withViewTransition(leaving ? "pop" : "fade", update);
     else update();
+    if (next === "reviews") {
+      void loadReviews();
+      if (state.reviews.open !== null) {
+        void refreshPrDetail(true);
+        void refreshSessions();
+      }
+    }
+  } else if (action === "open-pr") {
+    void openPr(target.dataset["repo"] ?? "", Number(target.dataset["number"] ?? "0"));
+  } else if (action === "back-reviews") {
+    if (state.reviews.screen === "plan") {
+      withViewTransition("pop", () => {
+        state.reviews.screen = "detail";
+        render();
+      });
+    } else {
+      withViewTransition("pop", () => {
+        state.reviews.screen = "list";
+        state.reviews.open = null;
+        state.reviews.detail = null;
+        saveReviewsLocation();
+        render();
+      });
+      void refreshReviews();
+    }
+  } else if (action === "open-plan") {
+    withViewTransition("push", () => {
+      state.reviews.screen = "plan";
+      saveReviewsLocation();
+      render();
+    });
+  } else if (action === "back-plan") {
+    state.reviews.notice = "";
+    withViewTransition("pop", () => {
+      state.reviews.screen = "detail";
+      saveReviewsLocation();
+      render();
+    });
+    void refreshPrDetail(true);
+  } else if (action === "toggle-others") {
+    state.reviews.othersOpen = !state.reviews.othersOpen;
+    render();
+  } else if (action === "refresh-reviews") {
+    void loadReviews(true);
+  } else if (action === "start-review" || action === "start-plan" || action === "start-regenerate") {
+    const repo = target.dataset["repo"] ?? state.reviews.open?.repoPath ?? "";
+    const number = Number(target.dataset["number"] ?? state.reviews.open?.number ?? "0");
+    const mode = action === "start-review" ? "review" : action === "start-plan" ? "plan" : "regenerate";
+    void startReviewFlow(mode, repo, number);
+  } else if (action === "approve-pr" || action === "merge-pr") {
+    const repo = target.dataset["repo"] ?? state.reviews.open?.repoPath ?? "";
+    const number = Number(target.dataset["number"] ?? state.reviews.open?.number ?? "0");
+    void decidePr(action === "approve-pr" ? "approve" : "merge", repo, number);
+  } else if (action === "apply-plan") {
+    const open = state.reviews.open;
+    if (open !== null) void startReviewFlow("apply", open.repoPath, open.number);
+  } else if (action === "toggle-plan-section") {
+    const detail = state.reviews.detail;
+    const open = state.reviews.open;
+    if (detail === null || open === null || detail.plan === undefined) return;
+    const id = target.dataset["id"] ?? "";
+    const selected = detail.plan.sections
+      .filter((section) => section.status === "pending")
+      .filter((section) => (section.id === id ? !section.selected : section.selected))
+      .map((section) => section.id);
+    void api<{ plan: NonNullable<PrDetail["plan"]> }>("/api/reviews/plan", {
+      method: "PATCH",
+      body: JSON.stringify({ repoPath: open.repoPath, number: open.number, selected }),
+    })
+      .then((result) => {
+        state.reviews.notice = "";
+        if (state.reviews.detail !== null) state.reviews.detail = { ...state.reviews.detail, plan: result.plan };
+        if (reviewsVisible()) render();
+      })
+      .catch((error: unknown) => {
+        state.reviews.notice = errorMessage(error);
+        if (reviewsVisible()) render();
+      });
+  } else if (action === "discard-worktree") {
+    const repo = target.dataset["repo"] ?? "";
+    const number = Number(target.dataset["number"] ?? "0");
+    if (!confirm("Discard this worktree and any uncommitted or unpushed changes?")) return;
+    void api("/api/reviews/worktrees/discard", { method: "POST", body: JSON.stringify({ repoPath: repo, number }) })
+      .then(async () => {
+        await refreshPrDetail(true);
+        if (state.settingsOpen) await refreshWorktrees();
+      })
+      .catch((error: unknown) => {
+        state.reviews.notice = errorMessage(error);
+        if (reviewsVisible()) render();
+      });
+  } else if (action === "add-review-root" || action === "remove-review-root" || action === "save-forge-token") {
+    const currentRoots = state.reviews.config?.roots ?? [];
+    const patch: Record<string, unknown> = {};
+    if (action === "add-review-root") {
+      const input = document.getElementById("review-root-input") as HTMLInputElement | null;
+      const value = input?.value.trim() ?? "";
+      if (value === "") return;
+      patch["roots"] = [...currentRoots, value];
+    } else if (action === "remove-review-root") {
+      const root = target.dataset["root"] ?? "";
+      const next = currentRoots.filter((item) => item !== root);
+      patch["roots"] = next.length === 0 ? ["~/git"] : next;
+    } else {
+      const host = (document.getElementById("forge-host-input") as HTMLInputElement | null)?.value.trim() ?? "";
+      const token = (document.getElementById("forge-token-input") as HTMLInputElement | null)?.value.trim() ?? "";
+      if (host === "") return;
+      patch["token"] = { host, token };
+    }
+    void api<{ config: ReviewsConfig }>("/api/reviews/config", { method: "PATCH", body: JSON.stringify(patch) })
+      .then(async (result) => {
+        state.reviews.config = result.config;
+        await loadReviews(false);
+        if (state.settingsOpen) render();
+      })
+      .catch((error: unknown) => {
+        state.reviews.error = errorMessage(error);
+        render();
+      });
+  } else if (action === "cleanup-worktrees") {
+    void api<{ removed: string[]; kept: string[] }>("/api/reviews/worktrees/cleanup", { method: "POST" })
+      .then(async () => {
+        await refreshWorktrees();
+        await refreshPrDetail(true);
+      })
+      .catch((error: unknown) => {
+        state.reviews.notice = errorMessage(error);
+        render();
+      });
   } else if (action === "open-session") {
     void openChat(id);
   } else if (action === "start-select") {
@@ -1293,6 +1661,10 @@ root.addEventListener("click", (event) => {
       render();
     });
     void refreshSessions();
+    if (state.tab === "reviews" && state.reviews.open !== null) {
+      void refreshPrDetail(true);
+      void refreshReviews();
+    }
   } else if (action === "send") {
     void sendPrompt();
   } else if (action === "stop") {
@@ -1497,6 +1869,8 @@ root.addEventListener("click", (event) => {
     };
     if (state.settingsOpen) update();
     else withViewTransition("push", update);
+    void loadReviews();
+    void refreshWorktrees();
     if (!state.picker.loaded) {
       void api<{ models: ModelInfo[] }>("/api/models")
         .then((result) => {
@@ -1674,6 +2048,9 @@ root.addEventListener("input", (event) => {
   } else if (target.id === "session-search") {
     state.search = (target as HTMLInputElement).value;
     render();
+  } else if (target.id === "reviews-search") {
+    state.reviews.search = (target as HTMLInputElement).value;
+    render();
   } else if (target.classList.contains("ask-custom-input")) {
     const askId = target.dataset["ask"] ?? "";
     const questionId = target.dataset["q"] ?? "";
@@ -1786,6 +2163,7 @@ async function endPull(endEvent: TouchEvent): Promise<void> {
     showPullHint(44, "Refreshing…");
     try {
       await Promise.all([refreshProjects(), refreshSessions(), refreshSettings(), checkForUpdate()]);
+      if (state.tab === "reviews") await loadReviews(true);
       render();
     } finally {
       pullBusy = false;
@@ -1899,11 +2277,20 @@ async function boot(): Promise<void> {
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   const location = readCache<{ tab?: string; sessionId?: string | null }>("tau.location");
-  state.tab = location?.tab === "projects" ? "projects" : "casual";
+  state.tab = location?.tab === "projects" ? "projects" : location?.tab === "reviews" ? "reviews" : "casual";
   state.projects = readCache<Project[]>("tau.cache.projects") ?? [];
   state.sessions = readCache<SessionInfo[]>("tau.cache.sessions") ?? [];
+  const reviewsLocation = readCache<{ open?: { repoPath: string; number: number } | null; screen?: string }>("tau.reviewsLocation");
+  if (reviewsLocation?.open && typeof reviewsLocation.open.repoPath === "string" && Number.isInteger(reviewsLocation.open.number) && reviewsLocation.open.number > 0) {
+    state.reviews.open = reviewsLocation.open;
+    state.reviews.screen = reviewsLocation.screen === "plan" ? "plan" : "detail";
+  }
   render();
-  await Promise.all([refreshProjects(), refreshSessions(), refreshSettings()]);
+  await Promise.all([refreshProjects(), refreshSessions(), refreshSettings(), refreshReviews()]);
+  if (state.tab === "reviews") {
+    void loadReviews();
+    if (state.reviews.open !== null) void refreshPrDetail(true);
+  }
   await checkForUpdate();
   const savedId = location?.sessionId ?? null;
   if (savedId !== null && openSession(savedId) !== undefined) {

@@ -1,3 +1,4 @@
+import { isUnread, runDisplay } from "../../runState.ts";
 import { state, type SessionInfo, type SessionStatus } from "../state.ts";
 import { esc, getPathRoot, icon, timeAgo } from "../ui.ts";
 
@@ -36,16 +37,16 @@ const STATUS_ICONS: Record<SessionStatus, string> = {
 };
 
 function statusBadge(session: SessionInfo): string {
-  const status = session.status;
-  if (status === undefined) return "";
-  const unread = session.finishedAt !== undefined && session.finishedAt > (session.readAt ?? 0);
-  if (status === "done" && !unread) return "";
+  const display = runDisplay(session);
+  if (display === "idle" || display === "working" || display === "done") return "";
+  const status: SessionStatus = display === "unread" ? "done" : display;
+  const unread = isUnread(session);
   const label = STATUS_LABELS[status];
   return `<span class="status-badge ${status}${unread ? " unread" : ""}" role="img" aria-label="${label}" title="${label}">${icon(STATUS_ICONS[status], "xs")}</span>`;
 }
 
 export function sessionRow(session: SessionInfo, selecting = false): string {
-  const live = session.isStreaming === true;
+  const live = runDisplay(session) === "working";
   const selected = selecting && isSelected(session.id);
   const badge = statusBadge(session);
   const meta = live

@@ -1,4 +1,6 @@
-export type SessionStatus = "done" | "waiting" | "error" | "stopped";
+import type { RunState } from "./runState.ts";
+
+export type SessionStatus = Exclude<RunState, "preparing" | "running">;
 
 /** Classify how an agent run ended; ask_user ends the run awaiting the user's answers. */
 export function settleStatus(messages: readonly unknown[], aborted: boolean): SessionStatus {

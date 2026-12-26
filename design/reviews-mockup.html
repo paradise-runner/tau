@@ -1,0 +1,869 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>tau — Reviews tab mockups</title>
+<style>
+  :root {
+    --bg: #e9e4dc;
+    --panel: #efebe4;
+    --card: #f4f0e9;
+    --ink: #191714;
+    --muted: #857c70;
+    --faint: #a39a8c;
+    --line: #d3ccc0;
+    --line-strong: #b9b0a2;
+    --accent: #a34b25;
+    --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+    --green: #3f7a52;
+    --green-soft: color-mix(in srgb, var(--green) 12%, transparent);
+    --red: #b0483c;
+    --red-soft: color-mix(in srgb, var(--red) 11%, transparent);
+    --btn-ink: #f2eee7;
+    --stage: #d9d3c8;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--stage);
+    color: var(--ink);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 40px 32px 72px;
+  }
+  h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 4px; }
+  .lede { color: var(--muted); font-size: 13px; max-width: 760px; margin: 0 0 28px; }
+  .gallery { display: flex; flex-wrap: wrap; gap: 36px 28px; align-items: flex-start; }
+  .frame { display: flex; flex-direction: column; gap: 10px; }
+  .frame-label { font-size: 11px; font-weight: 650; letter-spacing: 0.09em; text-transform: uppercase; color: #6f675c; }
+  .frame-label b { color: var(--ink); }
+
+  /* Phone */
+  .phone {
+    width: 380px;
+    height: 864px;
+    background: var(--bg);
+    border-radius: 46px;
+    padding: 10px;
+    border: 1px solid #2c2925;
+    background-clip: padding-box;
+    box-shadow: 0 0 0 6px #1a1816, 0 22px 40px -18px rgba(0,0,0,.45);
+    position: relative;
+  }
+  .screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 37px;
+    overflow: hidden;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .status-bar {
+    flex: none;
+    height: 46px;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding: 0 26px 6px;
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .status-bar .island {
+    position: absolute;
+    top: 13px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 92px;
+    height: 25px;
+    border-radius: 20px;
+    background: #0f0e0d;
+  }
+  .status-bar .right { display: flex; gap: 5px; align-items: center; }
+  .bar { width: 16px; height: 9px; border: 1.2px solid var(--ink); border-radius: 2px; position: relative; opacity: .85; }
+  .bar::after { content: ""; position: absolute; inset: 1.5px; background: var(--ink); border-radius: 1px; }
+  .sig { width: 15px; height: 10px; background:
+      linear-gradient(to right, var(--ink) 0 2px, transparent 2px 4px, var(--ink) 4px 6px, transparent 6px 8px, var(--ink) 8px 10px, transparent 10px 12px, var(--ink) 12px 14px);
+      clip-path: polygon(0 100%, 100% 22%, 100% 100%); opacity: .85; }
+
+  .body { flex: 1; min-height: 0; overflow: hidden; padding: 0 16px; display: flex; flex-direction: column; }
+  .screen-head {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 0 9px;
+    border-bottom: 1px solid var(--line);
+  }
+  .screen-head.pushed { justify-content: flex-start; gap: 10px; }
+  .head-back { color: var(--muted); display: inline-flex; align-items: center; gap: 2px; font-size: 13px; font-weight: 600; }
+  .screen-title { font-size: 16px; font-weight: 650; letter-spacing: -0.015em; }
+  .screen-sub { font-size: 12px; color: var(--muted); }
+  .head-right { display: flex; align-items: center; gap: 8px; }
+  .icon-btn { width: 30px; height: 30px; border: 1px solid var(--line-strong); border-radius: 5px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); background: var(--card); }
+  .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  .icon.sm { width: 13px; height: 13px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 8px 11px; border-radius: 4px;
+    background: var(--accent); color: var(--btn-ink);
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+    white-space: nowrap; border: none;
+  }
+  .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
+  .btn.small { padding: 5px 8px; font-size: 9.5px; }
+  .btn.block { width: 100%; justify-content: center; padding: 12px; font-size: 11px; }
+  .btn[disabled] { opacity: .45; }
+
+  .search-bar { display: flex; align-items: center; gap: 8px; color: var(--faint); border-bottom: 1px solid var(--line); padding: 11px 0 10px; font-size: 14px; flex: none; }
+  .section-head { display: flex; justify-content: space-between; align-items: baseline; margin: 12px 0 1px; flex: none; }
+  .group-name { font-size: 10.5px; font-weight: 650; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .count { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  .pr-list { display: flex; flex-direction: column; }
+  .pr-row { display: flex; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .pr-main { flex: 1; min-width: 0; }
+  .pr-top { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); margin-bottom: 2px; }
+  .pr-repo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .forge { font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 1px 4px; border: 1px solid var(--line); border-radius: 3px; color: var(--faint); }
+  .pr-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.012em; line-height: 1.28; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .pr-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; align-items: center; }
+  .badge { font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; padding: 2px 5px; border-radius: 3px; background: var(--accent); color: var(--btn-ink); }
+  .badge.soft { background: var(--accent-soft); color: var(--accent); }
+  .badge.green { background: var(--green-soft); color: var(--green); }
+  .badge.red { background: var(--red-soft); color: var(--red); }
+  .badge.mute { background: transparent; border: 1px solid var(--line-strong); color: var(--muted); }
+  .live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; animation: breathe 2s ease-in-out infinite; }
+  @keyframes breathe { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .row-right { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding-top: 2px; }
+  .unread { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+  .time { font-size: 11px; color: var(--faint); }
+
+  .foot-note { margin-top: auto; padding: 10px 0 12px; border-top: 1px solid var(--line); font-size: 11px; color: var(--muted); display: flex; gap: 6px; align-items: center; flex: none; }
+
+  /* Bottom nav */
+  .rail {
+    flex: none;
+    display: flex;
+    align-items: stretch;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding: 0 6px 18px;
+    position: relative;
+  }
+  .tab {
+    flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+    padding: 12px 0 9px; font-size: 11px; font-weight: 600; color: var(--muted); position: relative;
+  }
+  .tab.active { color: var(--accent); }
+  .tab.active::before { content: ""; position: absolute; top: -1px; left: 22%; right: 22%; height: 2px; background: var(--accent); }
+  .tab .badge { position: absolute; top: 5px; right: 22%; padding: 1px 4px; font-size: 8px; }
+  .tab.gear { flex: 0 0 40px; }
+
+  /* PR detail */
+  .scroll { flex: 1; min-height: 0; overflow: hidden; }
+  .pr-head { padding: 12px 0 2px; }
+  .pr-head .pr-title { font-size: 17px; -webkit-line-clamp: 3; }
+  .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .diffstat { font-variant-numeric: tabular-nums; }
+  .diffstat .add { color: var(--green); }
+  .diffstat .del { color: var(--red); }
+  .banner {
+    margin-top: 10px; background: var(--accent-soft); border-left: 2px solid var(--accent);
+    padding: 9px 10px; border-radius: 3px; font-size: 12.5px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .banner b { font-weight: 650; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions .btn { flex: 1; justify-content: center; padding: 10px 8px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 10px 11px; margin-top: 10px; }
+  .card-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .card-title { font-size: 13px; font-weight: 650; }
+  .card-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .card .chev { color: var(--faint); }
+  .mini-toggle-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+  .mini-pill { display: inline-flex; align-items: center; gap: 4px; }
+  .mini-pill::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--line-strong); }
+  .mini-pill.on::before { background: var(--accent); }
+  .mini-pill.done::before { background: var(--green); }
+
+  .list-head { display: flex; justify-content: space-between; align-items: baseline; margin: 13px 0 2px; }
+  .plain-list { display: flex; flex-direction: column; }
+  .session-item { display: flex; gap: 9px; padding: 7px 0; border-bottom: 1px solid var(--line); align-items: flex-start; }
+  .session-item:last-child { border-bottom: none; }
+  .role-icon { width: 26px; height: 26px; border-radius: 5px; border: 1px solid var(--line); background: var(--card); display: inline-flex; align-items: center; justify-content: center; color: var(--muted); flex: none; }
+  .session-item .main { flex: 1; min-width: 0; }
+  .session-item .name { display: block; font-size: 13px; font-weight: 600; }
+  .session-item .sub { display: block; font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .session-item .status { font-size: 11px; color: var(--muted); display: flex; align-items: center; gap: 5px; padding-top: 3px; flex: none; }
+  .activity-item { padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .activity-item .who { font-weight: 650; }
+  .activity-item .path { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted); }
+  .activity-item .quote { color: var(--muted); margin-top: 3px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .kv-row { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; padding: 3px 0; }
+  .kv-row .k { color: var(--muted); }
+  .kv-row .v { text-align: right; }
+  .mono-s { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .link-out { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); margin-top: 5px; font-size: 12.5px; color: var(--muted); }
+
+  /* Plan */
+  .plan-summary { font-size: 12px; color: var(--muted); padding: 9px 0 10px; border-bottom: 1px solid var(--line); flex: none; line-height: 1.4; }
+  .plan-summary b { color: var(--ink); font-weight: 600; }
+  .plan-list { display: flex; flex-direction: column; gap: 7px; padding-top: 9px; overflow: hidden; }
+  .plan-section { background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 9px 10px; }
+  .plan-section.off { opacity: .68; }
+  .plan-section.applied { background: transparent; border-style: dashed; }
+  .plan-row { display: flex; align-items: flex-start; gap: 9px; }
+  .switch { flex: none; width: 30px; height: 18px; border-radius: 10px; background: var(--line-strong); position: relative; margin-top: 1px; transition: background .15s; }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--bg); transition: transform .15s; }
+  input.toggle { position: absolute; opacity: 0; pointer-events: none; }
+  input.toggle:checked + .switch { background: var(--accent); }
+  input.toggle:checked + .switch::after { transform: translateX(12px); }
+  input.toggle:disabled + .switch { background: var(--green); opacity: .9; }
+  input.toggle:disabled + .switch::after { transform: translateX(12px); background: var(--bg); }
+  .plan-body { flex: 1; min-width: 0; }
+  .plan-title { font-size: 13.5px; font-weight: 650; letter-spacing: -0.01em; }
+  .plan-desc { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .plan-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; align-items: center; }
+  .thread-ref { font-size: 10px; color: var(--muted); background: var(--bg); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; display: inline-flex; gap: 4px; align-items: center; }
+  .file-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10px; color: var(--faint); }
+  .reply-draft { margin-top: 8px; border-left: 2px solid var(--line-strong); padding: 1px 0 1px 8px; font-size: 12px; color: var(--muted); }
+  .reply-draft .lbl { font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--faint); display: block; margin-bottom: 2px; }
+  .applied-note { font-size: 11px; color: var(--green); margin-top: 4px; display: flex; align-items: center; gap: 5px; }
+  .plan-footer { flex: none; border-top: 1px solid var(--line); padding: 10px 0 14px; background: var(--bg); }
+  .plan-footer .hint { font-size: 10.5px; color: var(--muted); text-align: center; margin-bottom: 7px; }
+  .plan-footer .hint b { color: var(--ink); }
+
+  /* Chat */
+  .pr-context {
+    flex: none; display: flex; align-items: center; gap: 8px; margin: 0 -16px;
+    padding: 8px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 11.5px;
+  }
+  .pr-context .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pr-context .t b { font-weight: 650; }
+  .pr-context .role { font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2px 5px; border-radius: 3px; background: var(--accent-soft); color: var(--accent); flex: none; }
+  .chat-body { flex: 1; overflow: hidden; padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+  .msg-user { align-self: flex-end; max-width: 84%; background: var(--user-bg); border-radius: 10px 10px 2px 10px; padding: 8px 10px; font-size: 13px; }
+  .msg-ai { font-size: 13px; line-height: 1.45; }
+  .msg-ai p { margin: 0 0 7px; }
+  .msg-ai ul { margin: 0 0 7px; padding-left: 17px; }
+  .tool-line { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); border: 1px solid var(--line); background: var(--card); border-radius: 4px; padding: 4px 7px; margin: 2px 0 4px; }
+  .composer { flex: none; margin: 0 -16px; padding: 9px 16px 16px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; color: var(--faint); font-size: 13px; background: var(--bg); }
+  .composer .field { flex: 1; border: 1px solid var(--line); border-radius: 7px; padding: 9px 11px; background: var(--card); color: var(--faint); }
+  .composer .send { width: 34px; height: 34px; border-radius: 7px; background: var(--accent); color: var(--btn-ink); display: inline-flex; align-items: center; justify-content: center; }
+
+  /* Settings */
+  .set-group { margin-top: 15px; }
+  .set-label { font-size: 10.5px; font-weight: 650; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+  .set-row { display: flex; align-items: center; gap: 9px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+  .set-row .grow { flex: 1; min-width: 0; }
+  .set-row .sub { font-size: 11px; color: var(--muted); }
+  .dot-ok { width: 8px; height: 8px; border-radius: 50%; background: var(--green); flex: none; }
+  .dot-warn { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--faint); flex: none; }
+
+  /* Desktop frame */
+  .desktop {
+    width: 1080px; height: 660px; border-radius: 14px; overflow: hidden;
+    border: 1px solid #2c2925; box-shadow: 0 0 0 6px #1a1816, 0 22px 40px -18px rgba(0,0,0,.45);
+    background: var(--bg); display: flex;
+  }
+  .d-rail { width: 206px; flex: none; background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; padding: 16px 10px; }
+  .d-brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 16px; font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
+  .d-mark { width: 22px; height: 22px; border-radius: 5px; background: var(--accent); color: var(--btn-ink); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .d-tab { display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 5px; font-size: 13px; font-weight: 600; color: var(--muted); position: relative; }
+  .d-tab.active { background: var(--accent-soft); color: var(--accent); }
+  .d-tab .badge { margin-left: auto; }
+  .d-spacer { flex: 1; }
+  .d-col { width: 342px; flex: none; border-right: 1px solid var(--line); padding: 16px 16px 0; display: flex; flex-direction: column; overflow: hidden; }
+  .d-pane { flex: 1; padding: 16px 22px 0; overflow: hidden; display: flex; flex-direction: column; }
+  .d-col .screen-head, .d-pane .screen-head { margin: 0 -16px 0; padding: 0 16px 10px; position: static; }
+  .d-pane .screen-head { margin: 0 -22px; padding: 0 22px 10px; }
+  .d-inner { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .note { font-size: 11px; color: #6f675c; max-width: 380px; line-height: 1.45; }
+</style>
+</head>
+<body>
+  <h1>tau — Reviews tab mockups</h1>
+  <p class="lede">Static mockups using tau's design tokens. Third tab <b>Casual · Reviews · Projects · ⚙</b>. PRs across GitHub, Forgejo (REST API) and GitLab (adapter, when <code>glab</code> is installed). Addressing is own-PRs only: a local plan with toggleable sections, draft replies, then commits + replies. Screens: 1 list · 2 own PR detail · 3 others' PR detail · 4 plan with toggles · 5 review chat · 6 settings · 7 desktop.</p>
+
+  <div class="gallery">
+
+    <!-- ========== 1. REVIEWS TAB ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>1</b> Reviews tab — list</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head">
+            <div style="display:flex;align-items:baseline;gap:9px"><span class="screen-title">Reviews</span><span class="screen-sub">19 repos · 3 forges</span></div>
+            <div class="head-right">
+              <span class="icon-btn" title="Refresh"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg></span>
+            </div>
+          </div>
+          <div class="search-bar"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search PRs, repos, authors</div>
+
+          <div class="section-head"><span class="group-name"><svg class="icon sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>Needs my review · 2</span></div>
+          <div class="pr-list">
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">immich-app/immich · #18422</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Fix timeline scroll jitter on iOS 26</div>
+                <div class="pr-meta">
+                  <span class="badge soft">2 new comments</span>
+                  <span class="badge soft">1 new commit</span>
+                  <span class="badge mute">Draft</span>
+                </div>
+              </div>
+              <div class="row-right"><span class="unread"></span><span class="time">14m</span></div>
+            </div>
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">homeassistant/core · #140118</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Add schedule helper for heat pump</div>
+                <div class="pr-meta">
+                  <span class="badge soft">new comments</span>
+                  <span class="badge red">Changes requested</span>
+                </div>
+              </div>
+              <div class="row-right"><span class="time">2h</span></div>
+            </div>
+          </div>
+
+          <div class="section-head"><span class="group-name"><svg class="icon sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>My PRs · 3</span></div>
+          <div class="pr-list">
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">tau/tau · #214</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Reviews tab: forge discovery and worktrees</div>
+                <div class="pr-meta">
+                  <span class="badge soft">3 new comments</span>
+                  <span class="badge soft">2 new commits</span>
+                  <span class="badge red">Changes requested</span>
+                </div>
+                <div class="pr-meta" style="margin-top:5px"><span style="font-size:11px;color:var(--accent);display:inline-flex;align-items:center;gap:5px"><span class="live-dot"></span>Plan running</span></div>
+              </div>
+              <div class="row-right"><span class="unread"></span><span class="time">12m</span></div>
+            </div>
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">lattice/api · #77</span><span class="forge">Forgejo</span></div>
+                <div class="pr-title">Batch transcript saves on shutdown</div>
+                <div class="pr-meta">
+                  <span class="badge mute">Draft</span>
+                  <span class="badge green">Plan 2/4 applied</span>
+                </div>
+              </div>
+              <div class="row-right"><span class="time">1d</span></div>
+            </div>
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">tau/tau · #209</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Keep streaming in one section</div>
+                <div class="pr-meta">
+                  <span class="badge green">Approved</span>
+                  <span class="badge mute">Checks pass</span>
+                </div>
+              </div>
+              <div class="row-right"><span class="time">3d</span></div>
+            </div>
+          </div>
+
+          <div class="section-head"><span class="group-name">Others · 12</span><span class="count">tap to expand</span></div>
+
+          <div class="foot-note">
+            <span class="dot-warn"></span>GitLab: glab not installed — 0 repos affected · updated 4m ago
+          </div>
+        </div>
+        <div class="rail">
+          <span class="tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Casual</span>
+          <span class="tab active"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>Reviews<span class="badge">3</span></span>
+          <span class="tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Projects</span>
+          <span class="tab gear"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5A7 7 0 0 0 19 12z"/></svg></span>
+        </div>
+      </div></div>
+      <div class="note">Segments: <b>Needs my review</b>, <b>My PRs</b> (with plan/session state and new-activity badges), <b>Others</b> collapsed. Forge badge per row. Footer notes degraded forges without breaking the list. Unread dot = new activity; tab badge counts PRs with unseen activity in the first two segments.</div>
+    </div>
+
+    <!-- ========== 2. OWN PR DETAIL ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>2</b> PR detail — my PR (address available)</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head pushed">
+            <span class="head-back"><svg class="icon sm" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Reviews</span>
+            <span class="screen-sub" style="margin-left:auto">tau/tau #214 · GitHub</span>
+          </div>
+          <div class="scroll">
+            <div class="pr-head">
+              <div class="pr-title">Reviews tab: forge discovery and worktrees</div>
+              <div class="meta-line">
+                <span>by <b>you</b></span><span>·</span><span>updated 12m ago</span>
+                <span class="badge red">Changes requested</span>
+                <span class="badge mute">Checks failing</span>
+              </div>
+              <div class="meta-line">
+                <span class="diffstat"><span class="add">+214</span> <span class="del">−38</span></span><span>·</span><span class="mono-s">head 3f2a1c2</span>
+              </div>
+            </div>
+
+            <div class="banner">
+              <span><b>3 new comments · 2 new commits</b> since your plan</span>
+              <button class="btn small">Regenerate</button>
+            </div>
+
+            <div class="actions">
+              <button class="btn">Address feedback</button>
+              <button class="btn ghost">Review</button>
+            </div>
+
+            <div class="card">
+              <div class="card-link">
+                <span>
+                  <span class="card-title">Plan · 4 sections</span>
+                  <span class="card-sub" style="display:block">1 applied · 1 toggled off · updated 12m ago</span>
+                </span>
+                <span class="chev"><svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+              </div>
+              <div class="mini-toggle-row">
+                <span class="mini-pill done">Applied</span>
+                <span class="mini-pill on">On</span>
+                <span class="mini-pill on">On</span>
+                <span class="mini-pill">Off</span>
+              </div>
+            </div>
+
+            <div class="list-head"><span class="group-name">Sessions</span></div>
+            <div class="plain-list">
+              <div class="session-item">
+                <span class="role-icon"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9"/></svg></span>
+                <span class="main"><span class="name">Plan — unresolved feedback</span><span class="sub">continues in review session · 2m ago</span></span>
+                <span class="status"><span class="live-dot"></span>running</span>
+              </div>
+              <div class="session-item">
+                <span class="role-icon"><svg class="icon sm" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                <span class="main"><span class="name">Address — 2 sections</span><span class="sub">pushed 3f2a1c2 · replied to 2 threads</span></span>
+                <span class="status">done</span>
+              </div>
+            </div>
+
+            <div class="list-head"><span class="group-name">New activity</span><span class="count">since 2h ago</span></div>
+            <div>
+              <div class="activity-item">
+                <span class="who">@dana</span> <span class="path">src/reviews/worktree.ts:88</span>
+                <div class="quote">“If the remote moved we must not force — the dirty-worktree check needs to run before fetch…”</div>
+              </div>
+              <div class="activity-item">
+                <span class="who">3f2a1c2</span> <span class="path">2 commits pushed</span>
+              </div>
+            </div>
+
+            <div class="list-head"><span class="group-name">Worktree</span></div>
+            <div class="kv-row"><span class="k">Path</span><span class="v mono-s">~/.tau/worktrees/tau/pr-214</span></div>
+            <div class="kv-row"><span class="k">State</span><span class="v">clean · at head <span class="mono-s">3f2a1c2</span></span></div>
+            <div class="kv-row"><span class="k">Sent</span><span class="v">1 push · 2 replies · 18m ago</span></div>
+            <div class="link-out"><span>Open on GitHub</span><span><svg class="icon sm" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></span></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="note">Own PR: <b>Address feedback</b> primary, <b>Review</b> secondary. Activity banner ties new comments/commits to the current plan. Plan card opens screen 4. Sessions reuse one worktree; worktree + sent-log rows make it clear what left the machine. Others' PRs have no plan/address.</div>
+    </div>
+
+    <!-- ========== 3. OTHERS PR DETAIL ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>3</b> PR detail — someone else's PR</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head pushed">
+            <span class="head-back"><svg class="icon sm" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Reviews</span>
+            <span class="screen-sub" style="margin-left:auto">immich-app/immich #18422 · GitHub</span>
+          </div>
+          <div class="scroll">
+            <div class="pr-head">
+              <div class="pr-title">Fix timeline scroll jitter on iOS 26</div>
+              <div class="meta-line">
+                <span>by <b>@marcus-w</b></span><span>·</span><span>updated 14m ago</span>
+                <span class="badge mute">Draft</span>
+              </div>
+              <div class="meta-line">
+                <span class="diffstat"><span class="add">+96</span> <span class="del">−12</span></span><span>·</span><span class="mono-s">head 7be902d</span>
+              </div>
+            </div>
+
+            <div class="banner">
+              <span><b>2 new comments · 1 new commit</b> since your last look</span>
+            </div>
+
+            <div class="actions">
+              <button class="btn">Review</button>
+            </div>
+            <div class="pr-meta" style="margin-top:7px"><span style="font-size:11px;color:var(--muted)">Addressing is only available on PRs you author.</span></div>
+
+            <div class="list-head"><span class="group-name">Sessions</span></div>
+            <div class="plain-list">
+              <div class="session-item">
+                <span class="role-icon"><svg class="icon sm" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                <span class="main"><span class="name">Review — scroll jitter</span><span class="sub">4 findings · baseline 7be902d</span></span>
+                <span class="status">done</span>
+              </div>
+            </div>
+
+            <div class="list-head"><span class="group-name">New activity</span><span class="count">since 1h ago</span></div>
+            <div>
+              <div class="activity-item">
+                <span class="who">@marcus-w</span> <span class="path">ios/TimelineView.swift:214</span>
+                <div class="quote">“Pushed a fix for the cell reuse jitter; also added a test with 2k assets. Mind another look?”</div>
+              </div>
+              <div class="activity-item">
+                <span class="who">7be902d</span> <span class="path">Fix cell reuse jitter · 1 commit</span>
+              </div>
+            </div>
+
+            <div class="list-head"><span class="group-name">Worktree</span></div>
+            <div class="kv-row"><span class="k">Path</span><span class="v mono-s">~/.tau/worktrees/immich/pr-18422</span></div>
+            <div class="kv-row"><span class="k">State</span><span class="v">clean · detached at <span class="mono-s">7be902d</span></span></div>
+            <div class="link-out"><span>Open on GitHub</span><span><svg class="icon sm" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></svg></span></div>
+          </div>
+        </div>
+      </div></div>
+      <div class="note">Same screen without plan/address for PRs you don't own. Review is read-only: worktree at PR head, no push target, no plan artifact. Review findings stay local in tau; no verdict is posted to the forge.</div>
+    </div>
+
+    <!-- ========== 4. PLAN ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>4</b> Plan — toggle sections, draft replies, apply</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head pushed">
+            <span class="head-back"><svg class="icon sm" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>#214</span>
+            <span class="screen-title">Plan</span>
+            <span class="screen-sub" style="margin-left:auto">local · not posted</span>
+          </div>
+          <div class="plan-summary">From <b>6 unresolved threads</b> · 4 sections · toggling approves both the change and its reply.</div>
+
+          <div class="plan-list">
+            <div class="plan-section">
+              <div class="plan-row">
+                <input class="toggle" type="checkbox" checked id="s1" /><label class="switch" for="s1"></label>
+                <div class="plan-body">
+                  <div class="plan-title">Guard double-write on shutdown</div>
+                  <div class="plan-desc">Chain save() through one promise; cover shutdown in a test.</div>
+                  <div class="plan-tags">
+                    <span class="thread-ref">@dana · worktree.ts:88</span>
+                    <span class="thread-ref">@sam · daemon.ts:142</span>
+                    <span class="file-tag">src/daemon.ts</span>
+                    <span class="file-tag">src/daemon.test.ts</span>
+                  </div>
+                  <div class="reply-draft">
+                    <span class="lbl">Draft reply · posts on apply</span>
+                    “Good catch — save() now chains through one promise; shutdown path is tested.”
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="plan-section">
+              <div class="plan-row">
+                <input class="toggle" type="checkbox" checked id="s2" /><label class="switch" for="s2"></label>
+                <div class="plan-body">
+                  <div class="plan-title">Gate review tools by session kind</div>
+                  <div class="plan-desc">Register review tools only for review sessions — no extra flag.</div>
+                  <div class="plan-tags">
+                    <span class="thread-ref">@sam · daemon.ts:142</span>
+                    <span class="file-tag">src/daemon.ts</span>
+                    <span class="file-tag">src/reviews/tools.ts</span>
+                  </div>
+                  <div class="reply-draft">
+                    <span class="lbl">Draft reply · posts on apply</span>
+                    “Done — review tools are only registered for review sessions; the extra flag is gone.”
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="plan-section off">
+              <div class="plan-row">
+                <input class="toggle" type="checkbox" id="s3" /><label class="switch" for="s3"></label>
+                <div class="plan-body">
+                  <div class="plan-title">Rename readAt to seenAt</div>
+                  <div class="plan-desc">Pure cleanup across daemon and client.</div>
+                  <div class="plan-tags">
+                    <span class="thread-ref">@dana · client/state.ts:44</span>
+                    <span class="file-tag">4 files</span>
+                  </div>
+                  <div class="reply-draft">
+                    <span class="lbl">Draft reply · skipped</span>
+                    “Renamed for clarity.”
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="plan-section applied">
+              <div class="plan-row">
+                <input class="toggle" type="checkbox" checked disabled id="s4" /><label class="switch" for="s4"></label>
+                <div class="plan-body">
+                  <div class="plan-title">Fix stale head fetch in worktree prep</div>
+                  <div class="plan-desc">Fetch PR ref by number before worktree add.</div>
+                  <div class="applied-note"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/></svg>Applied · commit <span class="mono-s">3f2a1c2</span> · 2 replies</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="plan-footer">
+            <div class="hint"><b>2 selected</b> → 1 commit + 2 replies</div>
+            <button class="btn block">Apply 2 sections</button>
+          </div>
+        </div>
+      </div></div>
+      <div class="note">Sections are structured data (from the <code>submit_plan</code> tool) stored locally with the PR, not chat prose. On = included; off stays in the plan; applied keeps its commit + replies. Draft reply text is shown before it is posted. The toggles are real controls in this mockup.</div>
+    </div>
+
+    <!-- ========== 5. REVIEW CHAT ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>5</b> Review chat — slim PR context</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head pushed">
+            <span class="head-back"><svg class="icon sm" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>Plan</span>
+            <span class="screen-title">Review — forge discovery</span>
+          </div>
+          <div class="pr-context">
+            <span class="role">Review</span>
+            <span class="t"><b>tau/tau #214</b> · worktree ~/.tau/worktrees/tau/pr-214</span>
+            <span class="chev"><svg class="icon sm" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></span>
+          </div>
+          <div class="chat-body">
+            <div class="msg-ai">
+              <p>Reviewed 9 files against <span class="mono-s">main…3f2a1c2</span>. Three findings worth acting on:</p>
+              <ul>
+                <li>Worktree prep fetches <span class="mono-s">pull/N/head</span> into a shared ref — race between concurrent PR sessions.</li>
+                <li>Dirty-worktree check runs after fetch; it should run before.</li>
+                <li>Push failure on moved remote currently surfaces as a generic git error.</li>
+              </ul>
+            </div>
+            <div class="msg-user">Put together an address plan for the review comments on this PR.</div>
+            <div class="tool-line"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9"/></svg>submit_plan · 4 sections</div>
+            <div class="msg-ai">
+              <p>Plan ready in the <b>Plan</b> tab: 4 sections, one already applied, one toggled off. Toggle sections and apply when you're happy — nothing has been posted.</p>
+            </div>
+          </div>
+          <div class="composer">
+            <span class="field">Message…</span>
+            <span class="send"><svg class="icon sm" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span>
+          </div>
+        </div>
+      </div></div>
+      <div class="note">Chat screen is unchanged apart from a slim PR context bar (role, repo#PR, worktree) replacing the project header. Review tools appear as normal tool lines. Plan approval lives in the Plan screen, not chat.</div>
+    </div>
+
+    <!-- ========== 6. SETTINGS ========== -->
+    <div class="frame">
+      <div class="frame-label"><b>6</b> Settings — roots, forges, worktrees</div>
+      <div class="phone"><div class="screen">
+        <div class="status-bar"><span>9:41</span><span class="island"></span><span class="right"><span class="sig"></span><span class="bar"></span></span></div>
+        <div class="body">
+          <div class="screen-head">
+            <span class="screen-title">Settings</span>
+            <span class="screen-sub">Reviews</span>
+          </div>
+          <div class="scroll">
+            <div class="set-group">
+              <div class="set-label">Review roots</div>
+              <div class="set-row">
+                <svg class="icon sm" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>
+                <span class="grow"><span class="mono-s">~/git</span><span class="sub" style="display:block">19 repos · 15 GitHub · 3 Forgejo · 1 local-only</span></span>
+                <span class="time">remove</span>
+              </div>
+              <div class="set-row" style="border-bottom:none">
+                <span class="grow" style="color:var(--accent);font-weight:600">+ Add review root</span>
+              </div>
+            </div>
+
+            <div class="set-group">
+              <div class="set-label">Forges</div>
+              <div class="set-row">
+                <span class="dot-ok"></span>
+                <span class="grow"><b>GitHub</b><span class="sub" style="display:block">gh · signed in as paradise-runner</span></span>
+              </div>
+              <div class="set-row">
+                <span class="dot-ok"></span>
+                <span class="grow"><b>Forgejo</b><span class="sub" style="display:block">REST API · localhost:3000 + 2 LAN hosts · token saved</span></span>
+              </div>
+              <div class="set-row" style="border-bottom:none">
+                <span class="dot-warn"></span>
+                <span class="grow"><b>GitLab</b><span class="sub" style="display:block">glab not installed · no repos affected</span></span>
+              </div>
+            </div>
+
+            <div class="set-group">
+              <div class="set-label">Worktrees</div>
+              <div class="set-row">
+                <span class="grow"><span class="mono-s">tau/pr-214</span><span class="sub" style="display:block">clean · PR open · 2 sessions</span></span>
+                <span class="time">discard</span>
+              </div>
+              <div class="set-row">
+                <span class="grow"><span class="mono-s">lattice/pr-77</span><span class="sub" style="display:block">2 unpushed commits · PR open</span></span>
+                <span class="time">discard</span>
+              </div>
+              <div class="set-row" style="border-bottom:none">
+                <span class="grow"><span class="mono-s">immich/pr-18422</span><span class="sub" style="display:block">clean · 3 days old</span></span>
+                <span class="time">discard</span>
+              </div>
+              <div class="set-row" style="border-bottom:none">
+                <span class="grow" style="color:var(--muted);font-size:12px">3 worktrees · 412 MB</span>
+                <button class="btn ghost small">Clean up closed</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="rail">
+          <span class="tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Casual</span>
+          <span class="tab"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>Reviews<span class="badge">3</span></span>
+          <span class="tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Projects</span>
+          <span class="tab gear"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5A7 7 0 0 0 19 12z"/></svg></span>
+        </div>
+      </div></div>
+      <div class="note">Settings additions: review roots with discovered-repo counts, per-forge auth/CLI status with explicit degradation, and worktree storage with dirty/clean state plus cleanup. No API tokens are echoed back.</div>
+    </div>
+
+  </div>
+
+  <!-- ========== 7. DESKTOP ========== -->
+  <div class="frame" style="margin-top:36px">
+    <div class="frame-label"><b>7</b> Desktop — rail with third tab, list + PR detail side by side</div>
+    <div class="desktop">
+      <div class="d-rail">
+        <div class="d-brand"><span class="d-mark">τ</span>tau</div>
+        <div class="d-tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>Casual</div>
+        <div class="d-tab active"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12h8M12 8v8"/></svg>Reviews<span class="badge">3</span></div>
+        <div class="d-tab"><svg class="icon sm" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/></svg>Projects</div>
+        <div class="d-spacer"></div>
+        <div class="d-tab"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3.9a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.6a7 7 0 0 0-2 1.2l-2.3-.9-2 3.4 2 1.5a7 7 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7 7 0 0 0 2 1.2l.4 2.6h4l.4-2.6a7 7 0 0 0 2-1.2l2.3.9 2-3.4-2-1.5A7 7 0 0 0 19 12z"/></svg>Settings</div>
+      </div>
+      <div class="d-col">
+        <div class="screen-head">
+          <div style="display:flex;align-items:baseline;gap:9px"><span class="screen-title">Reviews</span><span class="screen-sub">19 repos · 3 forges</span></div>
+          <div class="head-right"><span class="icon-btn"><svg class="icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg></span></div>
+        </div>
+        <div class="d-inner">
+          <div class="search-bar"><svg class="icon sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Search PRs, repos, authors</div>
+          <div class="section-head"><span class="group-name">Needs my review · 2</span></div>
+          <div class="pr-list">
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">immich-app/immich · #18422</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Fix timeline scroll jitter on iOS 26</div>
+                <div class="pr-meta"><span class="badge soft">2 new comments</span><span class="badge soft">1 new commit</span></div>
+              </div>
+              <div class="row-right"><span class="unread"></span><span class="time">14m</span></div>
+            </div>
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">homeassistant/core · #140118</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Add schedule helper for heat pump</div>
+                <div class="pr-meta"><span class="badge red">Changes requested</span></div>
+              </div>
+              <div class="row-right"><span class="time">2h</span></div>
+            </div>
+          </div>
+          <div class="section-head"><span class="group-name">My PRs · 3</span></div>
+          <div class="pr-list">
+            <div class="pr-row" style="background:var(--card);margin:0 -8px;padding-left:8px;padding-right:8px;border-radius:5px">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">tau/tau · #214</span><span class="forge">GitHub</span></div>
+                <div class="pr-title">Reviews tab: forge discovery and worktrees</div>
+                <div class="pr-meta"><span class="badge soft">3 new comments</span><span class="badge red">Changes requested</span></div>
+                <div class="pr-meta" style="margin-top:5px"><span style="font-size:11px;color:var(--accent);display:inline-flex;align-items:center;gap:5px"><span class="live-dot"></span>Plan running</span></div>
+              </div>
+              <div class="row-right"><span class="unread"></span><span class="time">12m</span></div>
+            </div>
+            <div class="pr-row">
+              <div class="pr-main">
+                <div class="pr-top"><span class="pr-repo">lattice/api · #77</span><span class="forge">Forgejo</span></div>
+                <div class="pr-title">Batch transcript saves on shutdown</div>
+                <div class="pr-meta"><span class="badge green">Plan 2/4 applied</span></div>
+              </div>
+              <div class="row-right"><span class="time">1d</span></div>
+            </div>
+          </div>
+          <div class="foot-note"><span class="dot-warn"></span>updated 4m ago</div>
+        </div>
+      </div>
+      <div class="d-pane">
+        <div class="screen-head">
+          <span class="screen-title">Reviews tab: forge discovery and worktrees</span>
+          <span class="screen-sub">tau/tau #214 · GitHub</span>
+          <div class="head-right" style="margin-left:auto"><button class="btn ghost small">Review</button><button class="btn small">Address feedback</button></div>
+        </div>
+        <div class="d-inner" style="overflow:hidden">
+          <div class="scroll">
+            <div class="meta-line" style="margin-top:2px">
+              <span>by <b>you</b> · updated 12m ago</span>
+              <span class="badge red">Changes requested</span>
+              <span class="badge mute">Checks failing</span>
+              <span class="diffstat"><span class="add">+214</span> <span class="del">−38</span></span>
+              <span class="mono-s">head 3f2a1c2</span>
+            </div>
+            <div class="banner" style="max-width:560px">
+              <span><b>3 new comments · 2 new commits</b> since your plan</span>
+              <button class="btn small">Regenerate</button>
+            </div>
+            <div style="display:flex;gap:14px;margin-top:14px">
+              <div style="flex:1;min-width:0;max-width:360px">
+                <div class="card" style="margin-top:0">
+                  <div class="card-link">
+                    <span><span class="card-title">Plan · 4 sections</span><span class="card-sub" style="display:block">1 applied · 1 toggled off · 2 selected</span></span>
+                    <span class="chev"><svg class="icon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></span>
+                  </div>
+                  <div class="mini-toggle-row"><span class="mini-pill done">Applied</span><span class="mini-pill on">On</span><span class="mini-pill on">On</span><span class="mini-pill">Off</span></div>
+                </div>
+                <div class="list-head"><span class="group-name">Sessions</span></div>
+                <div class="plain-list">
+                  <div class="session-item">
+                    <span class="role-icon"><svg class="icon sm" viewBox="0 0 24 24"><path d="M9 11l3 3 8-8"/><path d="M20 12v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9"/></svg></span>
+                    <span class="main"><span class="name">Plan — unresolved feedback</span><span class="sub">2m ago</span></span>
+                    <span class="status"><span class="live-dot"></span>running</span>
+                  </div>
+                  <div class="session-item">
+                    <span class="role-icon"><svg class="icon sm" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></span>
+                    <span class="main"><span class="name">Address — 2 sections</span><span class="sub">pushed 3f2a1c2 · 2 replies</span></span>
+                    <span class="status">done</span>
+                  </div>
+                </div>
+              </div>
+              <div style="flex:1;min-width:0">
+                <div class="list-head" style="margin-top:0"><span class="group-name">New activity</span><span class="count">since 2h ago</span></div>
+                <div class="activity-item">
+                  <span class="who">@dana</span> <span class="path">src/reviews/worktree.ts:88</span>
+                  <div class="quote">“If the remote moved we must not force — but the dirty-worktree check needs to run before fetch, not after…”</div>
+                </div>
+                <div class="activity-item">
+                  <span class="who">@sam</span> <span class="path">src/daemon.ts:142</span>
+                  <div class="quote">“Can we keep the review tools gated by session kind instead of adding another flag?”</div>
+                </div>
+                <div class="activity-item">
+                  <span class="who">3f2a1c2</span> <span class="path">Fix double write on shutdown · 2 commits</span>
+                </div>
+                <div class="list-head"><span class="group-name">Worktree</span></div>
+                <div class="kv-row"><span class="k">Path</span><span class="v mono-s">~/.tau/worktrees/tau/pr-214</span></div>
+                <div class="kv-row"><span class="k">State</span><span class="v">clean · at head <span class="mono-s">3f2a1c2</span></span></div>
+                <div class="kv-row"><span class="k">Sent</span><span class="v">1 push · 2 replies · 18m ago</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="note">Desktop: Reviews is a persistent rail item; list left, selected PR detail right (plan card replaces the phone's Plan screen; clicking it opens the full plan view). Same components as mobile.</div>
+  </div>
+
+</body>
+</html>

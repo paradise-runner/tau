@@ -1,4 +1,5 @@
 import { state, type SessionInfo } from "../state.ts";
+import { forgeLabel } from "./reviews.ts";
 import {
   esc,
   effectiveDark,
@@ -37,6 +38,8 @@ export function settingsHtml(): string {
   const sendKey = getSendKey();
   const thinkingPref = getThinkingPref();
   const defaultModel = getDefaultModel();
+  const roots = state.reviews.config?.roots ?? [];
+  const snapshot = state.reviews.snapshot;
   const defaultThinking = getDefaultThinking();
   const thinkingLevels = ["", "off", "minimal", "low", "medium", "high", "xhigh", "max"];
   const modelOptions = state.picker.loaded
@@ -144,6 +147,54 @@ export function settingsHtml(): string {
         </div>
         <button class="btn" data-action="archive-old">Archive now</button>
       </div>
+      <div class="section-head"><span class="micro">Reviews</span></div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Review roots</strong>
+          <span>Folders scanned for git repositories with forge remotes.</span>
+        </div>
+      </div>
+      ${roots.map((root) => `<div class="setting-row">
+        <div class="setting-text"><strong class="mono">${esc(root)}</strong></div>
+        <button class="btn ghost small" data-action="remove-review-root" data-root="${esc(root)}">Remove</button>
+      </div>`).join("")}
+      <div class="setting-row setting-form-row">
+        <input id="review-root-input" class="setting-select" type="text" placeholder="~/git or /path/to/repos" autocomplete="off" />
+        <button class="btn" data-action="add-review-root">Add root</button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Forges</strong>
+          <span>Forgejo uses a per-host access token; GitHub uses the gh CLI; GitLab uses the glab CLI.</span>
+        </div>
+      </div>
+      ${state.reviews.error === "" ? "" : `<div class="setting-row"><div class="setting-text"><strong>Reviews request failed</strong><span>${esc(state.reviews.error)}</span></div><span class="dot-warn"></span></div>`}
+      ${(snapshot?.forges ?? []).filter((status) => status.forge !== "local" && status.forge !== "unsupported").map((status) => `<div class="setting-row">
+        <div class="setting-text">
+          <strong>${esc(forgeLabel(status.forge))}${status.host === "" ? "" : ` <span class="mono">${esc(status.host)}</span>`}</strong>
+          <span>${esc(status.message)}</span>
+        </div>
+        <span class="${status.ok ? "dot-ok" : "dot-warn"}"></span>
+      </div>`).join("") || `<div class="setting-row"><div class="setting-text"><span>No forge status yet — refreshing…</span></div></div>`}
+      <div class="setting-row setting-form-row">
+        <input id="forge-host-input" class="setting-select" type="text" placeholder="Forgejo host (e.g. localhost:3000)" autocomplete="off" />
+        <input id="forge-token-input" class="setting-select" type="password" placeholder="Access token" autocomplete="off" />
+        <button class="btn" data-action="save-forge-token">Save token</button>
+      </div>
+      <div class="setting-row">
+        <div class="setting-text">
+          <strong>Worktrees</strong>
+          <span>One detached worktree per PR under ~/.tau/worktrees. Dirty worktrees are kept by cleanup.</span>
+        </div>
+        <button class="btn ghost" data-action="cleanup-worktrees">Clean up closed</button>
+      </div>
+      ${(state.reviews.worktrees ?? []).length === 0 ? `<div class="setting-row"><div class="setting-text"><span>No worktrees yet.</span></div></div>` : (state.reviews.worktrees ?? []).map((worktree) => `<div class="setting-row">
+        <div class="setting-text">
+          <strong class="mono">${esc(worktree.path.replace(/^.*\/\.tau\//, "~/.tau/"))}</strong>
+          <span>${worktree.state === "clean" ? "clean" : worktree.state === "local-changes" ? `${worktree.aheadOfRemote} unpushed commit${worktree.aheadOfRemote === 1 ? "" : "s"} / local edits` : "missing"} · ${timeAgo(worktree.createdAt)}</span>
+        </div>
+        <button class="btn ghost small" data-action="discard-worktree" data-repo="${esc(worktree.repoPath)}" data-number="${worktree.number}">Discard</button>
+      </div>`).join("")}
       <div class="section-head"><span class="micro">Archived (${archived.length})</span></div>
       <ul class="session-list">
         ${archived.length === 0 ? `<li class="empty">No archived sessions.</li>` : archived.map(archivedRow).join("")}
