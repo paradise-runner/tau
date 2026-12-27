@@ -17,9 +17,11 @@ Open <http://127.0.0.1:8604>. You need Node 24+ and Pi installed and logged in (
 
 ---
 
-## Screenshots
+## Demo
 
-<img src="docs/screenshots/tau-chat-mobile.png" alt="Tau chat on iPhone" width="220"> <img src="docs/screenshots/tau-reviews-mobile.png" alt="Tau reviews list on iPhone" width="220"> <img src="docs/screenshots/tau-plan-mobile.png" alt="Tau plan screen on iPhone" width="220"> <img src="docs/screenshots/tau-projects-mobile.png" alt="Tau projects on iPhone" width="220"> <img src="docs/screenshots/tau-svg-preview-mobile.png" alt="Live SVG preview in Tau chat on iPhone" width="220">
+<video src="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo.mp4" poster="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo-poster.png" autoplay muted loop playsinline controls width="720"></video>
+
+[Download the demo video](site/assets/tau-demo.mp4)
 
 ---
 
