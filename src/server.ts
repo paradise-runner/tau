@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { mkdir, readFile, stat } from "node:fs/promises";
 import { readdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, extname, join, resolve, sep } from "node:path";
@@ -6,7 +6,9 @@ import Fastify, { type FastifyReply } from "fastify";
 import { WebSocket, WebSocketServer } from "ws";
 import { hostAllowed, originAllowed } from "./auth.ts";
 import { listFiles, readTextFile, writeTextFile } from "./files.ts";
-import { addProject, expandHome, getProject, listProjects, removeProject } from "./projects.ts";
+import { casualDir } from "./paths.ts";
+import { addProject, expandHome, getProject, listProjects, removeProject, setProjectDisabledSkills } from "./projects.ts";
+import { dedupeSkills, discoverSkills } from "./skills.ts";
 import {
   approvePr,
   cleanupAllWorktrees,
@@ -103,6 +105,30 @@ app.post("/api/projects", async (request, reply) => {
     const code = (error as { statusCode?: unknown }).statusCode;
     return fail(reply, error instanceof Error ? error.message : String(error), typeof code === "number" ? code : 400);
   }
+});
+
+app.patch("/api/projects/:id/skills", async (request, reply) => {
+  const { id } = request.params as { id: string };
+  const body = (request.body ?? {}) as Record<string, unknown>;
+  const disabled = body["disabled"];
+  if (!Array.isArray(disabled) || disabled.some((name) => typeof name !== "string")) {
+    return fail(reply, "disabled must be an array of skill names.");
+  }
+  const project = await setProjectDisabledSkills(id, disabled as string[]);
+  if (project === undefined) return fail(reply, "Project not found.", 404);
+  return { project };
+});
+
+app.get("/api/skills", async (request, reply) => {
+  const { projectId } = request.query as { projectId?: string };
+  if (typeof projectId === "string" && projectId !== "") {
+    const project = await getProject(projectId);
+    if (project === undefined) return fail(reply, "Project not found.", 404);
+    return discoverSkills(project.path);
+  }
+  await mkdir(casualDir(), { recursive: true });
+  const projects = await listProjects();
+  return dedupeSkills(await Promise.all([discoverSkills(casualDir()), ...projects.map((project) => discoverSkills(project.path))]));
 });
 
 app.delete("/api/projects/:id", async (request, reply) => {

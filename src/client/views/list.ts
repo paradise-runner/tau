@@ -1,5 +1,5 @@
 import { isUnread, runDisplay } from "../../runState.ts";
-import { state, type SessionInfo, type SessionStatus } from "../state.ts";
+import { state, type Project, type SessionInfo, type SessionStatus } from "../state.ts";
 import { esc, getPathRoot, icon, timeAgo } from "../ui.ts";
 
 export function matchesSearch(session: SessionInfo): boolean {
@@ -110,6 +110,47 @@ export function pathSuggestHtml(): string {
     .join("");
 }
 
+function projectSkillsPanelHtml(project: Project): string {
+  const panel = state.projectSkills;
+  const disabled = project.disabledSkills ?? [];
+  let body: string;
+  if (panel.loading) {
+    body = `<p class="empty">Loading skills…</p>`;
+  } else if (panel.error !== "") {
+    body = `<p class="notice">${esc(panel.error)}</p>`;
+  } else if (panel.skills.length === 0) {
+    body = `<p class="empty">No skills found for this project.</p>`;
+  } else {
+    const rows = panel.skills
+      .map((skill) => {
+        const on = !disabled.includes(skill.name);
+        const scope = skill.scope === "package" ? `Package · ${skill.source}` : skill.scope === "project" ? "Project" : "User";
+        return `<button class="skill-toggle${on ? "" : " off"}" data-action="toggle-project-skill" data-project="${project.id}" data-skill="${esc(skill.name)}" aria-pressed="${on}">
+          <span class="switch${on ? " on" : ""}" aria-hidden="true"></span>
+          <span class="setting-text">
+            <strong>${esc(skill.name)} <span class="tag">${esc(scope)}</span>${skill.manualOnly ? `<span class="tag">manual only</span>` : ""}</strong>
+            <span>${esc(skill.description)}</span>
+          </span>
+        </button>`;
+      })
+      .join("");
+    const diagnostics = panel.diagnostics
+      .map((diagnostic) => `<p class="form-warning">${diagnostic.type === "collision" ? "Name collision" : "Skill warning"}: ${esc(diagnostic.message)}${diagnostic.path === "" ? "" : ` · ${esc(diagnostic.path)}`}</p>`)
+      .join("");
+    body = `${diagnostics}${rows}`;
+  }
+  const offCount = panel.skills.length === 0 ? disabled.length : panel.skills.filter((skill) => disabled.includes(skill.name)).length;
+  return `<div class="skills-panel">
+    <div class="skills-panel-head">
+      <span class="micro">Skills · ${esc(project.name)}</span>
+      <span class="micro">${offCount === 0 ? "all on" : `${offCount} off`}</span>
+    </div>
+    <p class="skills-panel-note">Pi picks these up automatically. Turn off any you don't want in this project.</p>
+    ${body}
+    <p class="skills-panel-note">Applies to new sessions. Already-open chats keep their skills.</p>
+  </div>`;
+}
+
 export function projectsTabHtml(): string {
   const searching = state.search.trim() !== "";
   const visible = state.projects
@@ -133,6 +174,7 @@ export function projectsTabHtml(): string {
             <ul class="session-list">${sessions.map((session) => sessionRow(session, selecting)).join("")}</ul>
             ${sessions.length === 0 ? `<p class="empty">No sessions yet.</p>` : ""}
           </div>`;
+      const skillsOpen = state.projectSkills.projectId === project.id;
       return `<section class="group">
         <div class="group-head">
           <button class="group-toggle" data-action="toggle-project" data-id="${project.id}">
@@ -140,9 +182,11 @@ export function projectsTabHtml(): string {
             <span class="group-name">${esc(project.name)}</span>
             <span class="count">${searching ? `${sessions.length}/${allCount}` : allCount}</span>
           </button>
+          <button class="iconbtn muted" data-action="project-skills" data-id="${project.id}" aria-label="Skills for ${esc(project.name)}" aria-expanded="${skillsOpen}">${icon("skill", "sm")}</button>
           ${allCount === 0 || selecting ? "" : `<button class="iconbtn muted" data-action="start-select" data-scope="${project.id}" aria-label="Select sessions in ${esc(project.name)}">${icon("check", "sm")}</button>`}
           <button class="iconbtn muted" data-action="new-session" data-id="${project.id}" aria-label="New session in ${esc(project.name)}">${icon("plus", "sm")}</button>
         </div>
+        ${skillsOpen ? projectSkillsPanelHtml(project) : ""}
         ${body}
       </section>`;
     })

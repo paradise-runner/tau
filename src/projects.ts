@@ -10,6 +10,7 @@ export interface Project {
   name: string;
   path: string;
   createdAt: number;
+  disabledSkills?: string[];
 }
 
 export function expandHome(input: string): string {
@@ -49,6 +50,17 @@ export async function addProject(input: string, options: { create?: boolean } = 
     createdAt: Date.now(),
   };
   projects.push(project);
+  await writeJson(projectsFile(), projects);
+  return project;
+}
+
+export async function setProjectDisabledSkills(id: string, disabled: string[]): Promise<Project | undefined> {
+  const projects = await listProjects();
+  const project = projects.find((item) => item.id === id);
+  if (project === undefined) return undefined;
+  const next = [...new Set(disabled.map((name) => name.trim()).filter((name) => name !== ""))].sort();
+  if (next.length === 0) delete project.disabledSkills;
+  else project.disabledSkills = next;
   await writeJson(projectsFile(), projects);
   return project;
 }

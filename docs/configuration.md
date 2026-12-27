@@ -30,3 +30,5 @@ Open `http://<this-machine-ip>:8604` from the phone. There is no login: anyone w
 Review roots (default `~/git`), Forgejo access tokens and host→forge overrides are edited in **Settings → Reviews** and stored in `~/.tau/reviews.json` (mode `0600`). Token values are write-only from the API. GitHub uses the `gh` CLI login; GitLab uses `glab`; Forgejo talks to the server's REST API directly (the installed `forgejo` binary is the server, not a client CLI).
 
 Review worktrees live under `~/.tau/worktrees`, one detached worktree per PR; cleanup and discard are in Settings → Reviews and PR detail.
+
+Skills are discovered by Pi from user and project folders (`~/.pi/agent/skills`, `~/.agents/skills`, `<project>/.pi/skills`, `<project>/.agents/skills`, plus configured packages). Settings → Projects & Skills lists them with any diagnostics; each project's skills panel toggles skills off per project. Disabled skill names are stored on the project in `~/.tau/data/projects.json` and applied when a session is created or reopened.

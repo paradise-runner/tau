@@ -67,5 +67,6 @@ npm run typecheck
 - Attachments: images only, up to 10 MB each, inline with tap-to-zoom.
 - Deleting a session also deletes its Pi transcript from `~/.tau/pi-sessions`; archiving hides it from lists and keeps the transcript.
 - Auto-archive is off by default; set 30 or 90 days in Settings.
+- Skills: settings lists discovered skills and Projects has per-project on/off toggles. Changes apply when a session starts or is reopened; an already-live session keeps the skills it was created with.
 - Installing as a home-screen app needs HTTPS (or iOS Add to Home Screen).
 - Streaming tokens/sec is an estimate from streamed characters (~4 chars/token), not a tokenizer or provider-reported rate.
