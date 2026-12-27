@@ -53,6 +53,13 @@ export function settingsHtml(): string {
       <div class="chat-head-main"><div class="chat-title">Settings</div></div>
     </header>
     <div class="transcript">
+      <div class="about-tau">
+        <img class="about-tau-logo" src="/tau-logo.svg" alt="" aria-hidden="true" />
+        <div class="about-tau-text">
+          <strong>tau</strong>
+          <span>Pi Coding Agent sessions from any browser.</span>
+        </div>
+      </div>
       <div class="section-head"><span class="micro">Appearance</span></div>
       <div class="setting-row">
         <div class="setting-text">

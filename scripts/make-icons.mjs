@@ -43,14 +43,6 @@ function encodePng(size, pixels) {
   ]);
 }
 
-// Coverage of a rounded rectangle at a point, smoothed over ~1px for edges.
-function roundRectCoverage(px, py, x, y, w, h, r) {
-  const cx = Math.max(x + r, Math.min(px, x + w - r));
-  const cy = Math.max(y + r, Math.min(py, y + h - r));
-  const distance = Math.hypot(px - cx, py - cy) - r;
-  return Math.max(0, Math.min(1, 0.5 - distance));
-}
-
 function clamp01(value) {
   return Math.max(0, Math.min(1, value));
 }
@@ -63,11 +55,15 @@ function segmentDistance(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
 }
 
-// Flattens the logo glyph path (design/logo.svg, 64x64 viewBox) into line segments.
-function glyphSegments(size) {
-  const k = size / 64;
+// Same glyph skeleton and dot-matrix shading as the animated tau logo.
+const BOARD_W = 15;
+const BOARD_H = 17;
+const HALF_STROKE = 1.55;
+const SOFT = 1.05;
+
+function glyphSegments() {
   const segments = [];
-  const line = (ax, ay, bx, by) => segments.push([ax * k, ay * k, bx * k, by * k]);
+  const line = (ax, ay, bx, by) => segments.push([ax, ay, bx, by]);
   const cubic = (x0, y0, x1, y1, x2, y2, x3, y3) => {
     let px = x0;
     let py = y0;
@@ -81,50 +77,81 @@ function glyphSegments(size) {
       py = y;
     }
   };
-  line(17.5, 22.5, 46.5, 22.5);
-  line(31.5, 22.5, 31.5, 36.5);
-  cubic(31.5, 36.5, 31.5, 43, 35.5, 45.5, 41, 45.5);
-  cubic(41, 45.5, 43.8, 45.5, 46, 44.6, 47.5, 43.2);
+  line(1.8, 4.13, 12.82, 4.13);
+  line(7.12, 4.13, 7.12, 9.45);
+  cubic(7.12, 9.45, 7.12, 11.92, 8.64, 12.87, 10.73, 12.87);
+  cubic(10.73, 12.87, 11.79, 12.87, 12.63, 12.53, 13.2, 12.0);
   return segments;
 }
 
-const INK = [25, 23, 20]; // #191714
-const GLYPH = [242, 238, 231]; // #f2eee7
-const ACCENT = [224, 138, 95]; // #e08a5f
+const SEGMENTS = glyphSegments();
+const RAMP = [
+  null,
+  [[143, 83, 56], 0.34],
+  [[168, 92, 58], 0.46],
+  [[191, 102, 63], 0.62],
+  [[212, 116, 71], 0.8],
+  [[234, 139, 89], 0.94],
+  [[255, 185, 136], 1],
+];
+const BG = [25, 23, 20];
+
+function hash(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
 
 function drawIcon(size) {
   const pixels = Buffer.alloc(size * size * 4);
-  const s = size;
-  const segments = glyphSegments(s);
-  const halfStroke = (8.5 / 2) * (s / 64);
-  const dotX = 49 * (s / 64);
-  const dotY = 28.5 * (s / 64);
-  const dotR = 3.4 * (s / 64);
-  for (let y = 0; y < s; y++) {
-    for (let x = 0; x < s; x++) {
-      const p = (y * s + x) * 4;
-      const px = x + 0.5;
-      const py = y + 0.5;
-      const bg = roundRectCoverage(px, py, 0, 0, s, s, s * (15 / 64));
-      let distance = Infinity;
-      for (const [ax, ay, bx, by] of segments) {
-        distance = Math.min(distance, segmentDistance(px, py, ax, ay, bx, by));
+  for (let i = 0; i < size * size; i++) {
+    pixels[i * 4] = BG[0];
+    pixels[i * 4 + 1] = BG[1];
+    pixels[i * 4 + 2] = BG[2];
+    pixels[i * 4 + 3] = 255;
+  }
+  const cell = (size * 0.72) / BOARD_H;
+  const ox = (size - BOARD_W * cell) / 2;
+  const oy = (size - BOARD_H * cell) / 2;
+  const radius = 0.31 * cell;
+  for (let y = 0; y < BOARD_H; y++) {
+    for (let x = 0; x < BOARD_W; x++) {
+      const cx = ox + (x + 0.5) * cell;
+      const cy = oy + (y + 0.5) * cell;
+      let dmin = Infinity;
+      for (const [ax, ay, bx, by] of SEGMENTS) {
+        dmin = Math.min(dmin, segmentDistance(x + 0.5, y + 0.5, ax, ay, bx, by));
       }
-      const glyph = clamp01(halfStroke + 0.5 - distance);
-      const dot = clamp01(dotR + 0.5 - Math.hypot(px - dotX, py - dotY));
-      let r = INK[0];
-      let g = INK[1];
-      let b = INK[2];
-      r += (GLYPH[0] - r) * glyph;
-      g += (GLYPH[1] - g) * glyph;
-      b += (GLYPH[2] - b) * glyph;
-      r += (ACCENT[0] - r) * dot;
-      g += (ACCENT[1] - g) * dot;
-      b += (ACCENT[2] - b) * dot;
-      pixels[p] = Math.round(r);
-      pixels[p + 1] = Math.round(g);
-      pixels[p + 2] = Math.round(b);
-      pixels[p + 3] = Math.round(255 * bg);
+      const light = 0.78 + 0.3 * Math.max(0, 1 - ((x / BOARD_W) * 0.55 + (y / BOARD_H) * 0.75));
+      const k = (HALF_STROKE + SOFT - dmin) / SOFT;
+      let color = null;
+      let op = 0;
+      if (k > 0) {
+        const inten = Math.min(1, Math.pow(Math.min(k, 1), 0.85) * light) * (0.94 + 0.08 * hash(x, y));
+        const q = Math.round(inten * 6);
+        if (q >= 1) [color, op] = RAMP[q];
+      } else {
+        const spill = Math.exp(-(dmin - HALF_STROKE) / 0.95) * 0.42 * light;
+        if (spill > 0.055) {
+          color = [201, 114, 73];
+          op = Math.min(0.26, spill);
+        }
+      }
+      if (color === null) continue;
+      const x0 = Math.max(0, Math.floor(cx - radius - 1));
+      const x1 = Math.min(size - 1, Math.ceil(cx + radius + 1));
+      const y0 = Math.max(0, Math.floor(cy - radius - 1));
+      const y1 = Math.min(size - 1, Math.ceil(cy + radius + 1));
+      for (let py = y0; py <= y1; py++) {
+        for (let px = x0; px <= x1; px++) {
+          const cov = clamp01(radius + 0.5 - Math.hypot(px + 0.5 - cx, py + 0.5 - cy));
+          if (cov <= 0) continue;
+          const a = cov * op;
+          const p = (py * size + px) * 4;
+          for (let c = 0; c < 3; c++) {
+            pixels[p + c] = Math.round(pixels[p + c] * (1 - a) + color[c] * a);
+          }
+        }
+      }
     }
   }
   return encodePng(size, pixels);

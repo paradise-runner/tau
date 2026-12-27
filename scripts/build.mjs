@@ -17,4 +17,5 @@ await cp("src/client/index.html", `${out}/index.html`);
 await cp("src/client/styles.css", `${out}/styles.css`);
 await cp("src/client/manifest.webmanifest", `${out}/manifest.webmanifest`);
 await cp("design/logo.svg", `${out}/favicon.svg`);
+await cp("design/tau-logo.svg", `${out}/tau-logo.svg`);
 writeIcons(out);
