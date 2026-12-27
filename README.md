@@ -19,9 +19,7 @@ Open <http://127.0.0.1:8604>. You need Node 24+ and Pi installed and logged in (
 
 ## Demo
 
-<video src="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo.mp4" poster="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo-poster.png" autoplay muted loop playsinline controls width="720"></video>
-
-[Download the demo video](site/assets/tau-demo.mp4)
+<img src="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo.gif" alt="Tau product demo" width="720">
 
 ---
 
