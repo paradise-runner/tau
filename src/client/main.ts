@@ -34,11 +34,27 @@ import {
   type WorktreeView,
 } from "./state.ts";
 import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
+import { formatTokenRate, tokensPerSecond } from "./tokenRate.ts";
 import { filesHtml, isFilesClosing, markFilesClosing, markFilesOpened } from "./views/files.ts";
 import { casualTabHtml, pathSuggestHtml, projectsTabHtml, sessionsInScope } from "./views/list.ts";
 import { isPickerClosing, markPickerClosing, markPickerOpened, pickerHtml } from "./views/picker.ts";
 import { settingsHtml } from "./views/settings.ts";
 import { reviewUnseenCount, reviewsViewHtml } from "./views/reviews.ts";
+
+function resetLive(): void {
+  state.live = { text: "", thinking: "", status: "", tool: "" };
+  state.liveRate = null;
+  state.liveChars = 0;
+  state.liveStartedAt = 0;
+}
+
+function trackDelta(chars: number): void {
+  if (chars <= 0) return;
+  const now = performance.now();
+  if (state.liveStartedAt === 0) state.liveStartedAt = now;
+  state.liveChars += chars;
+  state.liveRate = tokensPerSecond(state.liveChars, now - state.liveStartedAt);
+}
 
 function schedulePathSuggestions(): void {
   if (pathSuggestTimer !== null) clearTimeout(pathSuggestTimer);
@@ -774,7 +790,7 @@ async function refreshMessages(): Promise<void> {
       state.messages = result.messages.slice(0, -1);
     }
     if (result.isStreaming) state.live.status = "Working";
-    else state.live = { text: "", thinking: "", status: "", tool: "" };
+    else resetLive();
     updateChat();
   } catch (error) {
     if (state.openSessionId === id && requestId === messagesRequestId) state.catchingUp = false;
@@ -855,6 +871,12 @@ function updateLiveDom(): void {
     text.hidden = !showText;
     if (state.live.text !== "" && text.textContent !== state.live.text) text.textContent = state.live.text;
   }
+  const rate = document.getElementById("live-rate");
+  if (rate !== null) {
+    const label = state.streaming ? formatTokenRate(state.liveRate) : "";
+    if (rate.textContent !== label) rate.textContent = label;
+    rate.hidden = label === "";
+  }
   const processVisible = state.liveOpen && showProcess && processText !== "";
   slot.hidden = attachChips(slot)
     ? !(processVisible || (showText && text !== null && !text.hidden))
@@ -911,7 +933,7 @@ async function openChat(id: string, animate = true): Promise<void> {
     state.sessionCost = readCache<number>(`tau.cache.cost.${id}`) ?? 0;
     state.sessionCostEstimated = readCache<boolean>(`tau.cache.costEstimated.${id}`) ?? true;
     state.contextUsage = null;
-    state.live = { text: "", thinking: "", status: "", tool: "" };
+    resetLive();
     state.liveOpen = false;
     state.notice = "";
     state.renaming = null;
@@ -1205,18 +1227,32 @@ function handleSocketMessage(raw: string): void {
   switch (event["type"]) {
     case "agent_start":
       state.streaming = true;
-      state.live = { text: "", thinking: "", status: "Working", tool: "" };
+      resetLive();
+      state.live.status = "Working";
       state.liveOpen = false;
       state.notice = "";
       updateChat();
       break;
+    case "message_start": {
+      const started = event["message"] as Record<string, unknown> | undefined;
+      if (started?.["role"] === "assistant") {
+        state.liveRate = null;
+        state.liveChars = 0;
+        state.liveStartedAt = 0;
+        scheduleLiveDom();
+      }
+      break;
+    }
     case "message_update": {
       const update = event["assistantMessageEvent"] as Record<string, unknown> | undefined;
-      if (update?.["type"] === "text_delta" && typeof update["delta"] === "string") {
-        state.live.text += update["delta"];
-        scheduleLiveDom();
-      } else if (update?.["type"] === "thinking_delta" && typeof update["delta"] === "string") {
-        state.live.thinking += update["delta"];
+      const delta = typeof update?.["delta"] === "string" ? update["delta"] : null;
+      if (update?.["type"] === "text_delta" && delta !== null) {
+        state.live.text += delta;
+      } else if (update?.["type"] === "thinking_delta" && delta !== null) {
+        state.live.thinking += delta;
+      }
+      if (delta !== null) {
+        trackDelta(delta.length);
         scheduleLiveDom();
       }
       break;
@@ -1252,6 +1288,9 @@ function handleSocketMessage(raw: string): void {
         state.live.text = "";
         state.live.thinking = "";
         state.live.tool = "";
+        state.liveRate = null;
+        state.liveChars = 0;
+        state.liveStartedAt = 0;
       }
       void refreshMessages();
       break;
@@ -1265,7 +1304,7 @@ function handleSocketMessage(raw: string): void {
       break;
     case "agent_settled":
       state.streaming = false;
-      state.live = { text: "", thinking: "", status: "", tool: "" };
+      resetLive();
       state.queue = { steering: [], followUp: [] };
       if (state.openSessionId !== null) {
         if (document.visibilityState === "visible") void markRead(state.openSessionId, true);
@@ -1287,7 +1326,7 @@ function handleSocketMessage(raw: string): void {
     case "tau_notice":
       state.notice = String(event["message"] ?? "Unknown error");
       state.streaming = false;
-      state.live = { text: "", thinking: "", status: "", tool: "" };
+      resetLive();
       if (state.openSessionId !== null && document.visibilityState === "visible") void markRead(state.openSessionId, true);
       void refreshMessages();
       updateChat();

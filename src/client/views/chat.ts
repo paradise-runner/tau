@@ -9,6 +9,7 @@ import {
   isTouch,
   renderMarkdown,
 } from "../ui.ts";
+import { formatTokenRate } from "../tokenRate.ts";
 import { openSession, state, type AskRequest, type Block, type CommandInfo, type Message } from "../state.ts";
 
 const TOOL_ICONS: Record<string, string> = {
@@ -419,6 +420,7 @@ export function chatHtml(): string {
         </button>
         <div class="meta-right">
           ${state.streaming ? `<span class="work-spinner" role="status" aria-label="Agent working"></span>` : ""}
+          <span id="live-rate" title="Estimated output tokens per second"${state.streaming && state.liveRate !== null ? "" : " hidden"}>${state.streaming ? esc(formatTokenRate(state.liveRate)) : ""}</span>
           <span title="${state.sessionCostEstimated ? "Estimated from model list prices; provider billing may differ" : "Session cost reported by provider"}">${fmtCost(state.sessionCost, state.sessionCostEstimated)}</span>
           <span class="${contextClass}" title="Context used">${contextLabel}</span>
         </div>
