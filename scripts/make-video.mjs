@@ -1,7 +1,7 @@
 // Renders design/video.html frame-by-frame into the product video + poster.
 // Needs ffmpeg and Playwright (global install is fine).
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -10,6 +10,7 @@ const FPS = 30;
 const DURATION = 34; // keep in sync with the last scene end in design/video.html
 const OUT = join(root, "site/assets/tau-demo.mp4");
 const POSTER = join(root, "site/assets/tau-demo-poster.png");
+const GIF = join(root, "site/assets/tau-demo.gif");
 const POSTER_T = 2.6;
 
 async function loadPlaywright() {
@@ -53,4 +54,14 @@ for (let i = 0; i < total; i++) {
 ffmpeg.stdin.end();
 await encoded;
 await browser.close();
-console.log(`wrote ${OUT} and ${POSTER}`);
+
+const run = (cmd, args) => new Promise((resolve, reject) => {
+  const p = spawn(cmd, args, { stdio: "inherit" });
+  p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`))));
+});
+const palette = join(root, "site/assets/.tau-demo-palette.png");
+const filter = "fps=10,scale=720:-1:flags=lanczos";
+await run("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-vf", `${filter},palettegen=stats_mode=diff`, palette]);
+await run("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-i", palette, "-lavfi", `${filter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, GIF]);
+await rm(palette);
+console.log(`wrote ${OUT}, ${GIF} and ${POSTER}`);

@@ -144,12 +144,12 @@
   }
   .hero-meta i { color: var(--clay); font-style: normal; }
 
-  /* product video */
+  /* product demo */
   .demo-frame {
     border: 1px solid var(--line); background: var(--paper-2); padding: 8px;
     box-shadow: 0 44px 80px -46px rgba(20,15,10,.45);
   }
-  .demo-frame video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #161513; }
+  .demo-frame img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #161513; }
 
   /* ── reveal ─────────────────────────────────────── */
   .reveal { opacity: 0; transform: translateY(22px); transition: opacity .85s var(--ease), transform .85s var(--ease); }
@@ -314,7 +314,7 @@
     </div>
     <div class="reveal" style="transition-delay:.18s">
       <div class="demo-frame">
-        <video src="assets/tau-demo.mp4" poster="assets/tau-demo-poster.png" autoplay muted loop playsinline controls preload="metadata" aria-label="Tau product demo"></video>
+        <img src="assets/tau-demo.gif" width="720" height="405" loading="lazy" decoding="async" alt="Tau product demo">
       </div>
     </div>
   </section>
