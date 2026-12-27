@@ -60,7 +60,7 @@ const run = (cmd, args) => new Promise((resolve, reject) => {
   p.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`${cmd} exited ${code}`))));
 });
 const palette = join(root, "site/assets/.tau-demo-palette.png");
-const filter = "fps=20,scale=720:-1:flags=lanczos";
+const filter = "fps=24,scale=720:-1:flags=lanczos";
 await run("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-vf", `${filter},palettegen=stats_mode=diff`, palette]);
 await run("ffmpeg", ["-y", "-loglevel", "error", "-i", OUT, "-i", palette, "-lavfi", `${filter}[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle`, GIF]);
 await rm(palette);
