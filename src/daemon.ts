@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
   createAgentSession,
+  type DefaultResourceLoader,
   getAgentDir,
   ModelRuntime,
   SessionManager,
@@ -15,6 +16,8 @@ import { createReviewTools } from "./reviewTools.ts";
 import type { ReviewSessionMeta } from "./reviews.ts";
 import { hostAllowed, originAllowed } from "./auth.ts";
 import { casualDir, piSessionDir, sessionsFile, settingsFile } from "./paths.ts";
+import { getProject } from "./projects.ts";
+import { filteredSessionResources } from "./skills.ts";
 import { readJson, writeJson } from "./store.ts";
 import { isUnread } from "./runState.ts";
 import { settleStatus, type SessionStatus } from "./status.ts";
@@ -166,6 +169,13 @@ function subscribeSession(record: SessionRecord, session: AgentSession): () => v
   });
 }
 
+async function projectSkillOptions(projectId: string | null, cwd: string): Promise<Record<string, never> | { settingsManager: SettingsManager; resourceLoader: DefaultResourceLoader }> {
+  if (projectId === null) return {};
+  const disabled = (await getProject(projectId))?.disabledSkills ?? [];
+  if (disabled.length === 0) return {};
+  return filteredSessionResources(cwd, disabled);
+}
+
 async function ensureSession(record: SessionRecord): Promise<AgentSession> {
   const existing = live.get(record.id);
   if (existing !== undefined) return existing.session;
@@ -178,6 +188,7 @@ async function ensureSession(record: SessionRecord): Promise<AgentSession> {
       sessionManager,
       modelRuntime,
       customTools: [createAskUserTool(), ...(record.kind === "review" && record.review !== undefined ? createReviewTools(record.review, record.id) : [])],
+      ...(await projectSkillOptions(record.projectId, record.cwd)),
     });
     const unsubscribe = subscribeSession(record, session);
     live.set(record.id, { session, unsubscribe });
@@ -475,11 +486,13 @@ app.post("/sessions", async (request, reply) => {
   }
   await mkdir(piSessionDir(), { recursive: true });
   const sessionManager = SessionManager.create(cwd, piSessionDir());
+  const projectId = kind === "project" && typeof body["projectId"] === "string" ? body["projectId"] : null;
   const { session } = await createAgentSession({
     cwd,
     sessionManager,
     modelRuntime,
     customTools: [createAskUserTool(), ...(kind === "review" && review !== undefined ? createReviewTools(review, () => session.sessionId) : [])],
+    ...(await projectSkillOptions(projectId, cwd)),
   });
   const id = session.sessionId;
   const file = session.sessionFile ?? sessionManager.getSessionFile();
@@ -489,7 +502,7 @@ app.post("/sessions", async (request, reply) => {
   const record: SessionRecord = {
     id,
     kind,
-    projectId: kind === "project" && typeof body["projectId"] === "string" ? body["projectId"] : null,
+    projectId,
     ...(review === undefined ? {} : { review }),
     cwd,
     file,

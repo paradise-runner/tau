@@ -9,7 +9,8 @@
     "service": "node scripts/install-service.mjs",
     "dev": "node src/start.ts",
     "test": "node --test 'src/*.test.ts' 'src/**/*.test.ts'",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "video": "node scripts/make-video.mjs"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.10.0",

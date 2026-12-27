@@ -31,6 +31,9 @@ import {
   type ReviewsConfig,
   type ReviewsSnapshot,
   type SessionInfo,
+  type SettingsPage,
+  type SkillDiagnostic,
+  type SkillView,
   type WorktreeView,
 } from "./state.ts";
 import { chatHtml, filteredCommands, findAsk, liveProcessText, previewHtml, slashQuery, toolIcon } from "./views/chat.ts";
@@ -410,9 +413,10 @@ function render(): void {
   const selectionEnd = activeBefore instanceof HTMLTextAreaElement || activeBefore instanceof HTMLInputElement ? activeBefore.selectionEnd : null;
   const chatOpen = state.openSessionId !== null;
   const reviewsKey = `reviews-${state.reviews.screen}:${state.reviews.open?.repoPath ?? ""}#${state.reviews.open?.number ?? ""}`;
-  const viewKey = state.settingsOpen ? "settings" : chatOpen ? "chat" : state.tab === "reviews" ? reviewsKey : state.tab;
+  const viewKey = state.settingsOpen ? `settings:${state.settingsPage}` : chatOpen ? "chat" : state.tab === "reviews" ? reviewsKey : state.tab;
   const mainScrollTop = root.querySelector<HTMLElement>(".main")?.scrollTop ?? 0;
   const prevSettings = root.querySelector(".chat.settings") !== null;
+  const sameSettingsPage = prevSettings && state.settingsOpen && viewKey === lastRenderedView;
   const settingsScrollTop = prevSettings ? root.querySelector<HTMLElement>(".chat.settings .transcript")?.scrollTop ?? 0 : 0;
   const transcriptBefore = document.getElementById("transcript");
   const sameChat = transcriptBefore !== null && chatOpen && !state.settingsOpen && transcriptBefore.dataset["session"] === state.openSessionId;
@@ -466,7 +470,7 @@ function render(): void {
     mainAfter.scrollTop = mainScrollTop;
   }
   lastRenderedView = viewKey;
-  if (state.settingsOpen && prevSettings) {
+  if (sameSettingsPage) {
     const settingsTranscript = root.querySelector<HTMLElement>(".chat.settings .transcript");
     if (settingsTranscript !== null) settingsTranscript.scrollTop = settingsScrollTop;
   }
@@ -734,6 +738,16 @@ async function refreshSettings(): Promise<void> {
   } catch {
     // Keep the last known value; auto-archive defaults to off.
   }
+}
+
+async function refreshSkills(): Promise<void> {
+  try {
+    const result = await api<{ skills: SkillView[]; diagnostics: SkillDiagnostic[] }>("/api/skills");
+    state.skills = { loaded: true, error: "", skills: result.skills, diagnostics: result.diagnostics };
+  } catch (error) {
+    state.skills = { ...state.skills, loaded: true, error: errorMessage(error) };
+  }
+  if (state.settingsOpen) render();
 }
 
 // iOS standalone PWAs resume a frozen page instead of reloading, so compare the
@@ -1904,12 +1918,14 @@ root.addEventListener("click", (event) => {
   } else if (action === "open-settings") {
     const update = (): void => {
       state.settingsOpen = true;
+      state.settingsPage = "index";
       render();
     };
     if (state.settingsOpen) update();
     else withViewTransition("push", update);
     void loadReviews();
     void refreshWorktrees();
+    void refreshSkills();
     if (!state.picker.loaded) {
       void api<{ models: ModelInfo[] }>("/api/models")
         .then((result) => {
@@ -1919,6 +1935,60 @@ root.addEventListener("click", (event) => {
         })
         .catch(() => undefined);
     }
+  } else if (action === "settings-page") {
+    const page = target.dataset["page"];
+    const pages: SettingsPage[] = ["appearance", "chat", "models", "projects", "reviews", "sessions"];
+    if (pages.includes(page as SettingsPage)) {
+      withViewTransition("push", () => {
+        state.settingsPage = page as SettingsPage;
+        render();
+      });
+    }
+  } else if (action === "settings-back") {
+    withViewTransition("pop", () => {
+      state.settingsPage = "index";
+      render();
+    });
+  } else if (action === "project-skills") {
+    if (state.projectSkills.projectId === id) {
+      state.projectSkills = { projectId: null, loading: false, error: "", skills: [], diagnostics: [] };
+      render();
+      return;
+    }
+    state.projectSkills = { projectId: id, loading: true, error: "", skills: [], diagnostics: [] };
+    render();
+    void api<{ skills: SkillView[]; diagnostics: SkillDiagnostic[] }>(`/api/skills?projectId=${encodeURIComponent(id)}`)
+      .then((result) => {
+        if (state.projectSkills.projectId !== id) return;
+        state.projectSkills = { projectId: id, loading: false, error: "", skills: result.skills, diagnostics: result.diagnostics };
+        render();
+      })
+      .catch((error: unknown) => {
+        if (state.projectSkills.projectId !== id) return;
+        state.projectSkills = { projectId: id, loading: false, error: errorMessage(error), skills: [], diagnostics: [] };
+        render();
+      });
+  } else if (action === "toggle-project-skill") {
+    const projectId = target.dataset["project"] ?? "";
+    const skill = target.dataset["skill"] ?? "";
+    const project = state.projects.find((item) => item.id === projectId);
+    if (project === undefined || skill === "") return;
+    const current = project.disabledSkills ?? [];
+    const disabled = current.includes(skill) ? current.filter((name) => name !== skill) : [...current, skill];
+    void api<{ project: Project }>(`/api/projects/${encodeURIComponent(projectId)}/skills`, {
+      method: "PATCH",
+      body: JSON.stringify({ disabled }),
+    })
+      .then((result) => {
+        state.projects = state.projects.map((item) => (item.id === projectId ? result.project : item));
+        writeCache("tau.cache.projects", state.projects);
+        state.projectSkills.error = "";
+        render();
+      })
+      .catch((error: unknown) => {
+        state.projectSkills.error = errorMessage(error);
+        render();
+      });
   } else if (action === "set-send-key") {
     const value = target.dataset["value"] === "meta" ? "meta" : "enter";
     localStorage.setItem("tau.sendKey", value);

@@ -144,41 +144,12 @@
   }
   .hero-meta i { color: var(--clay); font-style: normal; }
 
-  /* phone mock */
-  .phone-stage { display: flex; justify-content: center; }
-  .phone {
-    position: relative; width: clamp(250px, 30vw, 310px); aspect-ratio: 880 / 2028;
-    border-radius: 40px; padding: 10px;
-    background: linear-gradient(160deg, #2b2823, #14120f 55%, #2f2b25);
-    box-shadow: 0 44px 80px -42px rgba(20,15,10,.55), 0 0 0 1px rgba(255,255,255,.08) inset;
-    animation: float 7s ease-in-out infinite;
+  /* product video */
+  .demo-frame {
+    border: 1px solid var(--line); background: var(--paper-2); padding: 8px;
+    box-shadow: 0 44px 80px -46px rgba(20,15,10,.45);
   }
-  @media (max-width: 880px) { .phone { width: min(280px, 72vw); } }
-  @keyframes float { 0%,100% { translate: 0 0; } 50% { translate: 0 -10px; } }
-  .phone-screen {
-    position: relative; width: 100%; height: 100%; border-radius: 31px; overflow: hidden; background: #161513;
-  }
-  .phone-screen img {
-    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
-    opacity: 0; transform: scale(1.05); transition: opacity .9s var(--ease), transform 1.4s var(--ease);
-  }
-  .phone-screen img.active { opacity: 1; transform: scale(1); }
-  .notch {
-    position: absolute; top: 10px; left: 50%; translate: -50% 0; width: 34%; height: 22px;
-    background: #0c0b0a; border-radius: 999px; z-index: 2;
-  }
-  .caption {
-    position: absolute; bottom: 18px; left: 50%; translate: -50% 0;
-    padding: 7px 13px; font-size: 12px; font-family: var(--mono);
-    background: rgba(20,18,15,.84); color: #f2eee7; white-space: nowrap;
-    -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
-  }
-  .bars { display: flex; gap: 6px; justify-content: center; margin-top: 28px; }
-  .bars button {
-    width: 18px; height: 3px; border: 0; padding: 0; cursor: pointer;
-    background: var(--line); transition: width .35s var(--ease), background .35s;
-  }
-  .bars button.on { width: 36px; background: var(--clay); }
+  .demo-frame video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #161513; }
 
   /* ── reveal ─────────────────────────────────────── */
   .reveal { opacity: 0; transform: translateY(22px); transition: opacity .85s var(--ease), transform .85s var(--ease); }
@@ -193,7 +164,6 @@
   .stagger.in > *:nth-child(6) { transition-delay: .44s; }
   @media (prefers-reduced-motion: reduce) {
     html { scroll-behavior: auto; }
-    .phone { animation: none; }
     svg.tau circle.on { animation: none; }
     .reveal, .stagger > * { opacity: 1; transform: none; transition: none; }
   }
@@ -231,8 +201,6 @@
   .cell p { font-size: 15px; margin: 0; }
 
   /* ── showcase ───────────────────────────────────── */
-  .showcase { display: grid; grid-template-columns: 0.95fr 1.05fr; gap: clamp(24px, 5vw, 60px); align-items: center; }
-  @media (max-width: 880px) { .showcase { grid-template-columns: 1fr; } .showcase .phone-stage { order: -1; } }
   .checks { list-style: none; padding: 0; margin: 22px 0 0; display: grid; gap: 0; border-top: 1px solid var(--line); }
   .checks li { display: flex; gap: 12px; font-size: 15.5px; color: var(--ink-soft); padding: 14px 0; border-bottom: 1px solid var(--line); }
   .checks li::before { content: "τ"; color: var(--clay); font-family: var(--serif); line-height: 1.3; }
@@ -345,20 +313,9 @@
       </div>
     </div>
     <div class="reveal" style="transition-delay:.18s">
-      <div class="phone-stage">
-        <div class="phone">
-          <div class="phone-screen" id="phoneScreen">
-            <img src="assets/tau-chat-mobile.png" alt="Tau chat on iPhone" class="active" data-caption="Streaming chat with the agent">
-            <img src="assets/tau-reviews-mobile.png" alt="Tau reviews list on iPhone" data-caption="Reviews inbox — PRs at a glance">
-            <img src="assets/tau-plan-mobile.png" alt="Tau plan screen on iPhone" data-caption="Plan feedback into replies">
-            <img src="assets/tau-projects-mobile.png" alt="Tau projects on iPhone" data-caption="Projects as a tidy inbox">
-            <img src="assets/tau-svg-preview-mobile.png" alt="Live SVG preview on iPhone" data-caption="Files with live SVG preview">
-            <div class="notch"></div>
-            <div class="caption" id="caption">Streaming chat with the agent</div>
-          </div>
-        </div>
+      <div class="demo-frame">
+        <video src="assets/tau-demo.mp4" poster="assets/tau-demo-poster.png" autoplay muted loop playsinline controls preload="metadata" aria-label="Tau product demo"></video>
       </div>
-      <div class="bars" id="bars" aria-label="Screenshot picker"></div>
     </div>
   </section>
 
@@ -408,27 +365,15 @@
     </div>
   </section>
 
-  <section id="reviews" class="showcase">
-    <div>
-      <p class="eyebrow reveal"><b>02</b> Reviews tab</p>
-      <h2 class="reveal">PRs, reviewed in the background.</h2>
-      <p class="reveal">A third tab scans your repos and lists open PRs from GitHub, Forgejo and GitLab in three segments — needs my review, my PRs, others — and tracks new comments since you last looked.</p>
-      <ul class="checks reveal">
-        <li>Reviews, planning and addressing run without popping open chat</li>
-        <li>Plan screen turns feedback into toggleable sections and draft replies</li>
-        <li>Applying commits, pushes and replies in a detached worktree per PR</li>
-      </ul>
-    </div>
-    <div class="reveal" style="transition-delay:.15s">
-      <div class="phone-stage">
-        <div class="phone" style="animation-delay:-3.5s">
-          <div class="phone-screen">
-            <img src="assets/tau-plan-mobile.png" alt="Tau plan screen" class="active" style="opacity:1;transform:none">
-            <div class="notch"></div>
-          </div>
-        </div>
-      </div>
-    </div>
+  <section id="reviews">
+    <p class="eyebrow reveal"><b>02</b> Reviews tab</p>
+    <h2 class="reveal">PRs, reviewed in the background.</h2>
+    <p class="lede reveal">A third tab scans your repos and lists open PRs from GitHub, Forgejo and GitLab in three segments — needs my review, my PRs, others — and tracks new comments since you last looked.</p>
+    <ul class="checks reveal" style="max-width:640px">
+      <li>Reviews, planning and addressing run without popping open chat</li>
+      <li>Plan screen turns feedback into toggleable sections and draft replies</li>
+      <li>Applying commits, pushes and replies in a detached worktree per PR</li>
+    </ul>
   </section>
 
   <section id="how">
@@ -576,28 +521,6 @@
     }
   }, { threshold: 0.14, rootMargin: "0px 0px -40px" });
   for (const el of document.querySelectorAll(".reveal, .stagger")) io.observe(el);
-
-  // Phone screenshot carousel
-  const imgs = [...document.querySelectorAll("#phoneScreen img")];
-  const bars = document.getElementById("bars");
-  const caption = document.getElementById("caption");
-  let idx = 0, timer;
-  imgs.forEach((img, i) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.setAttribute("aria-label", img.dataset.caption);
-    b.className = i === 0 ? "on" : "";
-    b.addEventListener("click", () => { show(i); restart(); });
-    bars.append(b);
-  });
-  function show(i) {
-    idx = (i + imgs.length) % imgs.length;
-    imgs.forEach((img, n) => img.classList.toggle("active", n === idx));
-    [...bars.children].forEach((d, n) => d.classList.toggle("on", n === idx));
-    caption.textContent = imgs[idx].dataset.caption;
-  }
-  function restart() { clearInterval(timer); if (!matchMedia("(prefers-reduced-motion: reduce)").matches) timer = setInterval(() => show(idx + 1), 3800); }
-  restart();
 
   // Copy install commands
   const copyBtn = document.getElementById("copyBtn");

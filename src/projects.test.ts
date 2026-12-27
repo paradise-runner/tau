@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 
 process.env["TAU_DATA_DIR"] = await mkdtemp(join(tmpdir(), "tau-projects-data-"));
-const { addProject, listProjects, removeProject } = await import("./projects.ts");
+const { addProject, listProjects, removeProject, setProjectDisabledSkills } = await import("./projects.ts");
 
 test("add project is idempotent and validates directory", async () => {
   const folder = await mkdtemp(join(tmpdir(), "tau-project-"));
@@ -17,6 +17,10 @@ test("add project is idempotent and validates directory", async () => {
   await assert.rejects(() => addProject(missing), /does not exist/);
   const created = await addProject(join(missing, "nested"), { create: true });
   assert.equal(created.path, resolve(missing, "nested"));
+  const updated = await setProjectDisabledSkills(project.id, ["b", "a", "a", " "]);
+  assert.deepEqual(updated?.disabledSkills, ["a", "b"]);
+  assert.equal((await setProjectDisabledSkills(project.id, []))?.disabledSkills, undefined);
+  assert.equal(await setProjectDisabledSkills("missing", ["a"]), undefined);
   const file = join(folder, "file");
   await writeFile(file, "");
   await assert.rejects(() => addProject(file, { create: true }), /Not a directory/);

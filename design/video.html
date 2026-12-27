@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tau — product video</title>
+<style>
+  :root {
+    --paper: #f2eee7;
+    --paper-2: #eae4d9;
+    --ink: #191714;
+    --ink-soft: #5c564d;
+    --line: rgba(25, 23, 20, 0.14);
+    --line-soft: rgba(25, 23, 20, 0.07);
+    --clay: #d97a4e;
+    --clay-deep: #b85f37;
+    --serif: ui-serif, "Iowan Old Style", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  * { box-sizing: border-box; animation-play-state: paused !important; }
+  html, body { margin: 0; width: 1280px; height: 720px; overflow: hidden; background: var(--paper); }
+  body {
+    color: var(--ink);
+    font-family: var(--sans);
+    background-image: radial-gradient(var(--line-soft) 1px, transparent 1px);
+    background-size: 22px 22px;
+    position: relative;
+  }
+  .stage { position: absolute; inset: 0; }
+  .scene {
+    position: absolute; inset: 0; opacity: 0;
+    animation: scene var(--dur, 5s) linear both;
+    animation-delay: var(--t0, 0s);
+  }
+  @keyframes scene {
+    0% { opacity: 0; transform: translateY(16px); }
+    5% { opacity: 1; transform: none; }
+    93% { opacity: 1; transform: none; }
+    100% { opacity: 0; transform: translateY(-12px); }
+  }
+  .rise {
+    opacity: 0;
+    animation: rise 0.8s var(--ease) both;
+    animation-delay: calc(var(--t0, 0s) + var(--d, 0s));
+  }
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(22px); }
+    to { opacity: 1; transform: none; }
+  }
+  .fade {
+    opacity: 0;
+    animation: fade 0.9s linear both;
+    animation-delay: calc(var(--t0, 0s) + var(--d, 0s));
+  }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+
+  .eyebrow {
+    display: flex; align-items: center; gap: 10px;
+    font-family: var(--mono); font-size: 13px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--ink-soft); margin: 0 0 20px;
+  }
+  .eyebrow b { color: var(--clay); font-weight: 500; }
+  .eyebrow::after { content: ""; flex: 0 0 40px; height: 1px; background: var(--line); }
+  h1, h2 { font-family: var(--serif); font-weight: 500; letter-spacing: -0.02em; line-height: 1.05; margin: 0; }
+  h1 { font-size: 88px; }
+  h2 { font-size: 58px; }
+  p { color: var(--ink-soft); }
+  .lede { font-size: 23px; line-height: 1.5; margin: 22px 0 0; max-width: 24em; }
+  .note { font-family: var(--mono); font-size: 14px; color: var(--ink-soft); }
+  .note::before { content: "// "; color: var(--clay); }
+
+  .copy {
+    position: absolute; left: 96px; top: 0; bottom: 0;
+    width: 560px; display: flex; flex-direction: column; justify-content: center;
+  }
+  .checks { list-style: none; padding: 0; margin: 30px 0 0; border-top: 1px solid var(--line); }
+  .checks li {
+    display: flex; gap: 14px; align-items: baseline;
+    font-size: 19px; color: var(--ink-soft); padding: 13px 0; border-bottom: 1px solid var(--line);
+  }
+  .checks li::before { content: "τ"; color: var(--clay); font-family: var(--serif); }
+
+  /* phone */
+  .phone {
+    position: absolute; right: 150px; top: 50%; transform: translateY(-50%);
+    width: 262px; height: 604px; padding: 9px; border-radius: 38px;
+    background: linear-gradient(160deg, #2b2823, #14120f 55%, #2f2b25);
+    box-shadow: 0 44px 80px -40px rgba(20,15,10,.55), 0 0 0 1px rgba(255,255,255,.08) inset;
+  }
+  .phone .screen {
+    position: relative; width: 100%; height: 100%; border-radius: 30px; overflow: hidden; background: #161513;
+  }
+  .phone img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .phone .notch {
+    position: absolute; top: 8px; left: 50%; translate: -50% 0;
+    width: 34%; height: 20px; background: #0c0b0a; border-radius: 999px; z-index: 2;
+  }
+  .phone video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .phone-live { width: 318px; height: 618px; right: 125px; }
+  .phone-live .screen { height: 600px; }
+  .phone-slide { animation: phoneIn 1s var(--ease) both; animation-delay: calc(var(--t0, 0s) + 0.15s); }
+  @keyframes phoneIn {
+    from { opacity: 0; transform: translateY(-46%) scale(.94); }
+    to { opacity: 1; transform: translateY(-50%) scale(1); }
+  }
+
+  /* dot-matrix tau */
+  svg.tau { display: block; overflow: visible; }
+  svg.tau circle { transform-box: fill-box; transform-origin: center; }
+  svg.tau circle.on { opacity: var(--o, 1); animation: dotOn .6s var(--ease) both var(--d, 0ms); }
+  @keyframes dotOn {
+    0% { opacity: 0; transform: scale(.35); }
+    60% { opacity: var(--o, 1); transform: scale(1.3); }
+    100% { opacity: var(--o, 1); transform: scale(1); }
+  }
+
+  /* scene 0: title */
+  .title { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .title .tau { width: 230px; height: auto; margin-bottom: 28px; filter: drop-shadow(0 0 22px color-mix(in srgb, var(--clay) 35%, transparent)); }
+  .title h1 { font-size: 96px; }
+  .title h1 em { font-style: italic; color: var(--clay); }
+  .title .lede { margin: 24px auto 0; font-size: 24px; max-width: 30em; }
+  .title .note { margin-top: 26px; }
+
+  /* scene 2: two-process diagram */
+  .diagram { position: absolute; left: 96px; right: 96px; top: 380px; display: grid; grid-template-columns: 1fr 74px 1fr 74px 1.15fr; align-items: stretch; }
+  .node { border: 1px solid var(--line); background: var(--paper); padding: 22px 24px; }
+  .node small { font-family: var(--mono); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--clay); }
+  .node h3 { font-family: var(--serif); font-weight: 500; font-size: 26px; margin: 10px 0 8px; letter-spacing: -0.01em; }
+  .node p { margin: 0; font-size: 15px; line-height: 1.5; }
+  .arrow { display: grid; place-items: center; color: var(--clay); font-family: var(--mono); font-size: 26px; }
+
+  /* scene 6: end card */
+  .end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .end .tau { width: 150px; height: auto; margin-bottom: 22px; }
+  .end h2 { font-size: 56px; }
+  .term {
+    margin-top: 34px; border: 1px solid var(--ink); background: #161513; color: #ece7dd;
+    font-family: var(--mono); font-size: 19px; line-height: 1.9; padding: 20px 34px; text-align: left;
+  }
+  .term .prompt { color: var(--clay); }
+  .term .dim { color: #8a8377; }
+  .end .note { margin-top: 24px; }
+</style>
+</head>
+<body>
+<div class="stage">
+
+  <!-- 0 · title -->
+  <section class="scene" style="--t0:0s; --dur:4.2s">
+    <div class="title">
+      <svg class="tau" data-tau></svg>
+      <h1 class="rise" style="--t0:0s; --d:.7s">Close the tab. <em>Keep coding.</em></h1>
+      <p class="lede rise" style="--t0:0s; --d:1.1s">Tau is a small, reliable web console for Pi Coding Agent sessions.</p>
+      <span class="note fade" style="--t0:0s; --d:1.8s">chat · reviews · files · phone first</span>
+    </div>
+  </section>
+
+  <!-- 1 · chat -->
+  <section class="scene" style="--t0:4.2s; --dur:7.8s">
+    <div class="copy">
+      <p class="eyebrow rise" style="--t0:4.2s; --d:.1s"><b>01</b> Real-time chat</p>
+      <h2 class="rise" style="--t0:4.2s; --d:.25s">Talk to the agent<br>from any browser.</h2>
+      <ul class="checks">
+        <li class="rise" style="--t0:4.2s; --d:.55s">Streaming text, tool calls and thinking</li>
+        <li class="rise" style="--t0:4.2s; --d:.7s">Ask-user prompts, cancel, queued prompts</li>
+        <li class="rise" style="--t0:4.2s; --d:.85s">Image attachments, model and thinking picker</li>
+      </ul>
+    </div>
+    <div class="phone phone-live phone-slide" style="--t0:4.2s">
+      <div class="screen">
+        <video class="clip" src="tau-usage.webm" data-src-start="7.6" data-src-end="15.4" muted playsinline preload="auto"></video>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 · sessions survive -->
+  <section class="scene" style="--t0:12s; --dur:4.2s">
+    <div class="copy" style="width:auto; right:96px; bottom:auto; top:120px; display:block; justify-content:flex-start">
+      <p class="eyebrow rise" style="--t0:12s; --d:.05s"><b>02</b> Sessions that survive</p>
+      <h2 class="rise" style="--t0:12s; --d:.2s">Owned by the server,<br>not the browser.</h2>
+      <p class="lede rise" style="--t0:12s; --d:.35s">Close the tab, restart the gateway — the agent is still going.</p>
+    </div>
+    <div class="diagram">
+      <div class="node rise" style="--t0:12s; --d:.6s">
+        <small>Browser / phone</small>
+        <h3>Just a window</h3>
+        <p>Open or close it whenever. A connector, not the brain.</p>
+      </div>
+      <div class="arrow rise" style="--t0:12s; --d:.75s">⇄</div>
+      <div class="node rise" style="--t0:12s; --d:.9s">
+        <small>Gateway :8604</small>
+        <h3>Web &amp; browser</h3>
+        <p>HTTP, files, WebSocket, static client. Restart it any time.</p>
+      </div>
+      <div class="arrow rise" style="--t0:12s; --d:1.05s">⇄</div>
+      <div class="node rise" style="--t0:12s; --d:1.2s">
+        <small>Daemon :8605</small>
+        <h3>Live sessions</h3>
+        <p>Owns running Pi sessions and writes state to plain files under <code>~/.tau</code>.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 · reviews -->
+  <section class="scene" style="--t0:16.2s; --dur:4.4s">
+    <div class="copy">
+      <p class="eyebrow rise" style="--t0:16.2s; --d:.1s"><b>03</b> Reviews tab</p>
+      <h2 class="rise" style="--t0:16.2s; --d:.25s">PRs, reviewed<br>in the background.</h2>
+      <ul class="checks">
+        <li class="rise" style="--t0:16.2s; --d:.55s">GitHub, Forgejo and GitLab in one inbox</li>
+        <li class="rise" style="--t0:16.2s; --d:.7s">Needs my review · My PRs · Others</li>
+        <li class="rise" style="--t0:16.2s; --d:.85s">Tracks new comments and commits since you looked</li>
+      </ul>
+    </div>
+    <div class="phone phone-slide" style="--t0:16.2s">
+      <div class="screen">
+        <img src="../docs/screenshots/tau-reviews-mobile.png" alt="Tau reviews">
+        <div class="notch"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 · plan -->
+  <section class="scene" style="--t0:20.6s; --dur:4.2s">
+    <div class="copy">
+      <p class="eyebrow rise" style="--t0:20.6s; --d:.1s"><b>04</b> Plan screen</p>
+      <h2 class="rise" style="--t0:20.6s; --d:.25s">Feedback into<br>commits and replies.</h2>
+      <ul class="checks">
+        <li class="rise" style="--t0:20.6s; --d:.55s">Toggleable sections with draft replies</li>
+        <li class="rise" style="--t0:20.6s; --d:.7s">Nothing posted until you apply</li>
+        <li class="rise" style="--t0:20.6s; --d:.85s">Commits, pushes and replies in a detached worktree</li>
+      </ul>
+    </div>
+    <div class="phone phone-slide" style="--t0:20.6s">
+      <div class="screen">
+        <img src="../docs/screenshots/tau-plan-mobile.png" alt="Tau plan">
+        <div class="notch"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 · files (live) -->
+  <section class="scene" style="--t0:24.8s; --dur:4.8s">
+    <div class="copy">
+      <p class="eyebrow rise" style="--t0:24.8s; --d:.1s"><b>05</b> Files built in</p>
+      <h2 class="rise" style="--t0:24.8s; --d:.25s">The file the agent<br>just edited.</h2>
+      <ul class="checks">
+        <li class="rise" style="--t0:24.8s; --d:.55s">Browse, read and write text files from chat</li>
+        <li class="rise" style="--t0:24.8s; --d:.7s">Open an SVG and see the live preview</li>
+        <li class="rise" style="--t0:24.8s; --d:.85s">No editor or terminal to switch to</li>
+      </ul>
+    </div>
+    <div class="phone phone-live phone-slide" style="--t0:24.8s">
+      <div class="screen">
+        <video class="clip" src="tau-usage.webm" data-src-start="15.5" data-src-end="20.3" muted playsinline preload="auto"></video>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6 · end card -->
+  <section class="scene" style="--t0:29.6s; --dur:4.4s">
+    <div class="end">
+      <svg class="tau" data-tau data-board="1"></svg>
+      <h2 class="rise" style="--t0:29.6s; --d:.3s">Two commands.<br>Your own console.</h2>
+      <div class="term rise" style="--t0:29.6s; --d:.7s">
+        <div><span class="prompt">$</span> npm install</div>
+        <div><span class="prompt">$</span> npm start</div>
+        <div class="dim"># open http://127.0.0.1:8604</div>
+      </div>
+      <span class="note fade" style="--t0:29.6s; --d:1.2s">Node 24+ · Pi installed and logged in · no login by design</span>
+    </div>
+  </section>
+
+</div>
+<script>
+  // Dot-matrix tau, same glyph as the product site.
+  const WB = 15, HB = 17, STROKE = 1.55, SOFT = 1.05;
+  const RAMP = [null, ["#8f5338", .34], ["#a85c3a", .46], ["#bf663f", .62], ["#d47447", .8], ["#ea8b59", .94], ["#ffb988", 1]];
+  const GLYPH = (() => {
+    const pts = [];
+    const line = (x1, y1, x2, y2, n = 48) => {
+      for (let i = 0; i <= n; i++) { const t = i / n; pts.push([x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]); }
+    };
+    const cubic = (a, b, c, d, e, f, g, h, n = 64) => {
+      for (let i = 0; i <= n; i++) {
+        const t = i / n, m = 1 - t;
+        pts.push([m*m*m*a + 3*m*m*t*c + 3*m*t*t*e + t*t*t*g, m*m*m*b + 3*m*m*t*d + 3*m*t*t*f + t*t*t*h]);
+      }
+    };
+    line(1.8, 4.13, 12.82, 4.13);
+    line(7.12, 4.13, 7.12, 9.45);
+    cubic(7.12, 9.45, 7.12, 11.92, 8.64, 12.87, 10.73, 12.87);
+    cubic(10.73, 12.87, 11.79, 12.87, 12.63, 12.53, 13.2, 12.0);
+    return pts;
+  })();
+  const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+  function drawTau(svg, t0) {
+    const NS = "http://www.w3.org/2000/svg";
+    svg.setAttribute("viewBox", svg.dataset.board === "1" ? "-0.6 -0.6 16.2 18.2" : `0 0 ${WB} ${HB}`);
+    let lit = 0;
+    for (let y = 0; y < HB; y++) {
+      for (let x = 0; x < WB; x++) {
+        const cx = x + 0.5, cy = y + 0.5;
+        let dmin = Infinity;
+        for (const [px, py] of GLYPH) {
+          const dx = cx - px, dy = cy - py, d2 = dx * dx + dy * dy;
+          if (d2 < dmin) dmin = d2;
+        }
+        dmin = Math.sqrt(dmin);
+        const light = 0.78 + 0.3 * Math.max(0, 1 - ((x / WB) * 0.55 + (y / HB) * 0.75));
+        const k = (STROKE + SOFT - dmin) / SOFT;
+        if (k <= 0) continue;
+        const inten = Math.min(1, Math.pow(Math.min(k, 1), 0.85) * light) * (0.94 + 0.08 * hash(x, y));
+        const q = Math.round(inten * 6);
+        if (q < 1) continue;
+        const [fill, op] = RAMP[q];
+        const c = document.createElementNS(NS, "circle");
+        c.setAttribute("cx", cx); c.setAttribute("cy", cy);
+        c.setAttribute("r", svg.dataset.board === "1" ? "0.31" : "0.32");
+        c.setAttribute("class", "on"); c.setAttribute("fill", fill);
+        c.style.setProperty("--o", op.toFixed(2));
+        c.style.setProperty("--d", `${Math.round(t0 * 1000) + lit * 14 + Math.round(hash(x, y) * 70)}ms`);
+        lit++;
+        svg.append(c);
+      }
+    }
+  }
+  for (const svg of document.querySelectorAll("svg[data-tau]")) {
+    const t0 = svg.closest(".scene")?.style.getPropertyValue("--t0") ?? "0s";
+    drawTau(svg, parseFloat(t0) + 0.1);
+  }
+
+  // Deterministic seek: animations are paused and clip videos are scrubbed, so
+  // currentTime alone drives every frame.
+  const clips = [...document.querySelectorAll("video.clip")];
+  window.seek = async (t) => {
+    for (const a of document.getAnimations()) {
+      a.pause();
+      a.currentTime = t * 1000;
+    }
+    await Promise.all(clips.map((v) => new Promise((resolve) => {
+      const t0 = parseFloat(v.closest(".scene").style.getPropertyValue("--t0"));
+      const srcStart = parseFloat(v.dataset.srcStart);
+      const srcEnd = parseFloat(v.dataset.srcEnd);
+      const target = Math.min(srcEnd, Math.max(srcStart, srcStart + (t - t0)));
+      if (Math.abs(v.currentTime - target) < 0.0005) return resolve();
+      v.addEventListener("seeked", () => resolve(), { once: true });
+      v.currentTime = target;
+    })));
+  };
+  window.__ready = (async () => {
+    await document.fonts.ready;
+    await Promise.all([...document.images].map((img) => img.decode()));
+    await Promise.all(clips.map((v) => (v.readyState >= 2 ? null : new Promise((r) => v.addEventListener("loadeddata", r, { once: true })))));
+    await window.seek(0);
+    return true;
+  })();
+</script>
+</body>
+</html>

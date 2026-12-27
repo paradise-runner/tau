@@ -17,9 +17,11 @@ Open <http://127.0.0.1:8604>. You need Node 24+ and Pi installed and logged in (
 
 ---
 
-## Screenshots
+## Demo
 
-<img src="docs/screenshots/tau-chat-mobile.png" alt="Tau chat on iPhone" width="220"> <img src="docs/screenshots/tau-reviews-mobile.png" alt="Tau reviews list on iPhone" width="220"> <img src="docs/screenshots/tau-plan-mobile.png" alt="Tau plan screen on iPhone" width="220"> <img src="docs/screenshots/tau-projects-mobile.png" alt="Tau projects on iPhone" width="220"> <img src="docs/screenshots/tau-svg-preview-mobile.png" alt="Live SVG preview in Tau chat on iPhone" width="220">
+<video src="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo.mp4" poster="https://raw.githubusercontent.com/paradise-runner/tau/main/site/assets/tau-demo-poster.png" autoplay muted loop playsinline controls width="720"></video>
+
+[Download the demo video](site/assets/tau-demo.mp4)
 
 ---
 
@@ -65,5 +67,6 @@ npm run typecheck
 - Attachments: images only, up to 10 MB each, inline with tap-to-zoom.
 - Deleting a session also deletes its Pi transcript from `~/.tau/pi-sessions`; archiving hides it from lists and keeps the transcript.
 - Auto-archive is off by default; set 30 or 90 days in Settings.
+- Skills: settings lists discovered skills and Projects has per-project on/off toggles. Changes apply when a session starts or is reopened; an already-live session keeps the skills it was created with.
 - Installing as a home-screen app needs HTTPS (or iOS Add to Home Screen).
 - Streaming tokens/sec is an estimate from streamed characters (~4 chars/token), not a tokenizer or provider-reported rate.

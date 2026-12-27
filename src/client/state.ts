@@ -1,6 +1,7 @@
 import type { ChatState, ClientBlock, ClientMessage, CommandInfo, ModelInfo, SessionInfo } from "../daemon.ts";
 import type { FileEntry } from "../files.ts";
 import type { Project } from "../projects.ts";
+import type { SkillDiagnostic, SkillView } from "../skills.ts";
 import type {
   Plan,
   PlanSection,
@@ -21,6 +22,7 @@ export type { ClientBlock as Block, ClientMessage as Message } from "../daemon.t
 export type { FileEntry } from "../files.ts";
 export type { ForgeSupport, ForgeStatus as ReviewForgeStatus, MergeMethod, PrComment as ReviewComment, PrThread as ReviewThread, RepoInfo as ReviewRepo } from "../forges.ts";
 export type { Project } from "../projects.ts";
+export type { SkillDiagnostic, SkillView } from "../skills.ts";
 export type { Plan, PlanSection, ReviewFinding, ReviewRun, ReviewRunView, ReviewsSnapshot, ReviewSessionMeta, SentEntry, WorktreeView };
 export type { PrDetailView as PrDetail, PrView as ReviewPr, PublicReviewsConfig as ReviewsConfig } from "../reviews.ts";
 export type { RunState as ReviewRunState } from "../runState.ts";
@@ -35,6 +37,8 @@ export interface MessagesResponse {
   costEstimated?: boolean;
   context?: { tokens: number | null; percent: number | null; contextWindow: number } | null;
 }
+
+export type SettingsPage = "index" | "appearance" | "chat" | "models" | "projects" | "reviews" | "sessions";
 
 export function readCache<T>(key: string): T | null {
   try {
@@ -79,6 +83,9 @@ export const state = {
   connected: true,
   catchingUp: false,
   settingsOpen: false,
+  settingsPage: "index" as SettingsPage,
+  skills: { loaded: false, error: "", skills: [] as SkillView[], diagnostics: [] as SkillDiagnostic[] },
+  projectSkills: { projectId: null as string | null, loading: false, error: "", skills: [] as SkillView[], diagnostics: [] as SkillDiagnostic[] },
   search: "",
   autoArchiveDays: 0,
   selecting: null as { scope: string; ids: string[] } | null,
